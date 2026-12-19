@@ -9,6 +9,9 @@ import SwiftUI
 struct TuneTasteView: View {
     /// Shown as a sheet from Home (adds a Done button) or pushed from Settings.
     var presentedAsSheet = false
+    /// Set when this is the last step of onboarding: Done reads "Start
+    /// listening" and finishes onboarding instead of dismissing.
+    var onFinished: (() -> Void)? = nil
 
     @EnvironmentObject private var session: AppSession
     @Environment(\.dismiss) private var dismiss
@@ -55,11 +58,20 @@ struct TuneTasteView: View {
         .toolbar {
             if presentedAsSheet {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    Button(onFinished == nil ? "Done" : "Start listening") {
                         save()
-                        dismiss()
+                        if let onFinished {
+                            // They've seen it, so Home doesn't offer it again.
+                            UserDefaults.standard.set(
+                                true,
+                                forKey: TastePreferences.tunePromptDismissedKey(userKey: session.account.userKey))
+                            onFinished()
+                        } else {
+                            dismiss()
+                        }
                     }
                     .fontWeight(.semibold)
+                    .accessibilityIdentifier("drome.tuneTaste.done")
                 }
             }
             ToolbarItem(placement: .secondaryAction) {

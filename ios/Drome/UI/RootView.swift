@@ -32,6 +32,9 @@ struct RootView: View {
                         OnboardingView(userKey: session.account.userKey) {
                             showOnboarding = false
                         }
+                        // Tune Your Taste (the last step) reads the session.
+                        .dromeSession(session)
+                        .environmentObject(env)
                     }
                     .onAppear { evaluateOnboarding(for: session) }
                     .onChange(of: session.id) { _, _ in

@@ -26,6 +26,8 @@ struct OnboardingView: View {
     @State private var appeared = false
     /// Measured dots + Continue, used as scroll bottom inset at accessibility sizes.
     @State private var bottomChromeHeight: CGFloat = 160
+    /// After the colour page: Tune Your Taste, the last step.
+    @State private var showTaste = false
 
     /// Grows with Dynamic Type so Large XXL captions aren’t clipped.
     @ScaledMetric(relativeTo: .body) private var captionBaseHeight: CGFloat = 72
@@ -37,43 +39,28 @@ struct OnboardingView: View {
     /// True phone-size short screen — never the page content GeometryReader.
     private var shortScreen: Bool { windowHeight < 700 }
 
-    private let searchPageIndex = 2
-    /// Final page — theme accent chooser after Keep Playing.
-    private let accentPageIndex = 7
+    private var searchPageIndex: Int { pages.firstIndex { $0.mock == .search } ?? -1 }
+    /// Final tour page — theme accent chooser. Tune Your Taste follows it.
+    private var accentPageIndex: Int { pages.firstIndex { $0.mock == .accent } ?? -1 }
 
+    /// Three pages, then Tune Your Taste. Ratings, Out of Rotation, playlist
+    /// sharing and Keep Playing are easy to find once you're in.
     private let pages: [OnboardingTourPage] = [
         OnboardingTourPage(
             title: "Your music, tuned to you",
-            caption: "Daily Mixes and Vibe Tuner on Home — private listening that learns what you love.",
-            accessibilityMockLabel: "Home screen preview with the Settings gear above the Vibe Tuner at the top, and the tab bar at the bottom."),
-        OnboardingTourPage(
-            title: "Everything in reach",
-            caption: "Jump between Home, Search, Your Library, and Podcasts from the tab bar.",
-            accessibilityMockLabel: "Your Library preview. The Home, Search, Your Library, and Podcasts tabs are highlighted in the tab bar."),
+            caption: "Daily Mixes and Vibe Tuner on Home learn what you love. Rate songs to steer them; one or two stars keep a song out of shuffle.",
+            accessibilityMockLabel: "Home screen preview with the Settings gear above the Vibe Tuner at the top, and the tab bar at the bottom.",
+            mock: .home),
         OnboardingTourPage(
             title: "Find it fast",
-            caption: "Search your library or Spotify — then filter songs, albums, artists, or playlists.",
-            accessibilityMockLabel: "Search screen. Use Library or Spotify. In Library mode, the filter chips are All, Songs, Albums, Artists, and Playlists."),
-        OnboardingTourPage(
-            title: "Shape what plays next",
-            caption: "High ratings feed your mixes; one or two stars quietly park a track in Out of Rotation.",
-            accessibilityMockLabel: "Star rating is on the Now Playing screen, below the track title. One or two stars move a track to Out of Rotation."),
-        OnboardingTourPage(
-            title: "Park whole playlists",
-            caption: "Playlist ··· → Mark All Out of Rotation keeps those songs out of shuffle. Hide from My Library (or swipe Hide) tucks a list under Hidden Playlists — still on the server.",
-            accessibilityMockLabel: "Playlist more menu. Mark All Out of Rotation parks every song in the playlist. Hide from My Library moves the playlist into Hidden Playlists in Your Library."),
-        OnboardingTourPage(
-            title: "Share the vibe",
-            caption: "Build a playlist from Your Library, then share it from the playlist ··· menu.",
-            accessibilityMockLabel: "Your Library plus button creates a playlist. Share Playlist is in the playlist detail more menu."),
-        OnboardingTourPage(
-            title: "Never hit silence",
-            caption: "Keep Playing adds more when the queue ends — same switch lives in Settings → Playback.",
-            accessibilityMockLabel: "Settings is opened from the Home gear button. Keep Playing is in the Playback section — the same Autoplay switch as Now Playing ··· → Keep Playing."),
+            caption: "Search your library or Spotify, then filter songs, albums, artists, or playlists.",
+            accessibilityMockLabel: "Search screen. Use Library or Spotify. In Library mode, the filter chips are All, Songs, Albums, Artists, and Playlists.",
+            mock: .search),
         OnboardingTourPage(
             title: "Make it yours",
             caption: "Pick a theme color — buttons, highlights, and vibes follow it. Change it anytime in Settings.",
-            accessibilityMockLabel: "Choose a theme accent color. Preset swatches and a custom color picker update the tour preview live. You can change this later in Settings."),
+            accessibilityMockLabel: "Choose a theme accent color. Preset swatches and a custom color picker update the tour preview live. You can change this later in Settings.",
+            mock: .accent),
     ]
 
     private var displayedTitle: String { pages[page].title }
@@ -81,8 +68,7 @@ struct OnboardingView: View {
     private var pageAccessibilityLabel: String { pages[page].accessibilityMockLabel }
 
     private var continueLabel: String {
-        if page < pages.count - 1 { return "Continue" }
-        return "Start listening"
+        "Continue"
     }
 
     /// Tallest caption across tour pages — reserves space so pages don’t jump.
@@ -141,6 +127,18 @@ struct OnboardingView: View {
     }
 
     var body: some View {
+        if showTaste {
+            NavigationStack {
+                TuneTasteView(presentedAsSheet: true, onFinished: finish)
+            }
+            .preferredColorScheme(.dark)
+            .transition(.opacity)
+        } else {
+            tour
+        }
+    }
+
+    private var tour: some View {
         ZStack {
             VStack(spacing: 0) {
                 // Default size keeps Skip in the header. Accessibility sizes
@@ -254,12 +252,13 @@ struct OnboardingView: View {
         }
     }
 
-    /// - Parameter allowFinish: Swipes never dismiss; only Start listening does.
+    /// - Parameter allowFinish: Swipes never leave the tour; only Continue
+    ///   on the colour page moves on to Tune Your Taste.
     private func advance(allowFinish: Bool = true) {
         if page < pages.count - 1 {
             page += 1
         } else if allowFinish {
-            finish()
+            withAnimation(chromeAnimation) { showTaste = true }
         }
     }
 
@@ -537,25 +536,15 @@ struct OnboardingView: View {
         OnboardingScaledPhonePreview {
             OnboardingPhoneFrame {
                 Group {
-                    switch index {
-                    case 0:
+                    switch pages[index].mock {
+                    case .home:
                         OnboardingHomeMock(reduceMotion: reduceMotion, highlightVibe: true)
-                    case 1:
-                        OnboardingBrowseMock(reduceMotion: reduceMotion)
-                    case 2:
+                    case .search:
                         OnboardingSearchMock(
                             focus: searchFocus,
                             reduceMotion: reduceMotion,
                             showAllCallouts: reduceMotion)
-                    case 3:
-                        OnboardingNowPlayingMock(reduceMotion: reduceMotion)
-                    case 4:
-                        OnboardingPlaylistManageMock(reduceMotion: reduceMotion)
-                    case 5:
-                        OnboardingPlaylistsMock(reduceMotion: reduceMotion)
-                    case 6:
-                        OnboardingSettingsMock(reduceMotion: reduceMotion)
-                    default:
+                    case .accent:
                         OnboardingAccentMock(reduceMotion: reduceMotion, compact: true)
                     }
                 }
@@ -866,7 +855,10 @@ private extension View {
 }
 
 private struct OnboardingTourPage {
+    enum Mock { case home, search, accent }
+
     let title: String
     let caption: String
     let accessibilityMockLabel: String
+    let mock: Mock
 }
