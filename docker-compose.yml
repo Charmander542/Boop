@@ -1,0 +1,96 @@
+# Boop companion server (wishlist, karaoke, lyrics, handoff, recommendations,
+# books) next to an existing Navidrome.
+#
+# Navidrome is expected to run as container `navidrome` on the Docker network
+# `navidrome_default`. Point the *_HOST_DIR settings in .env at the folders
+# Navidrome serves.
+services:
+  drome-server:
+    build: ./server
+    container_name: drome-server
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "4534:4534"
+    environment:
+      DROME_NAVIDROME_URL: ${DROME_NAVIDROME_URL:-http://navidrome:4533}
+      DROME_SPOTIFY_CLIENT_ID: ${DROME_SPOTIFY_CLIENT_ID}
+      DROME_SPOTIFY_CLIENT_SECRET: ${DROME_SPOTIFY_CLIENT_SECRET}
+      DROME_SPOTIFY_MARKET: ${DROME_SPOTIFY_MARKET:-US}
+      DROME_DB_PATH: /data/drome.db
+      DROME_LISTEN_ADDR: :4534
+      DROME_MUSIC_DIR: /music
+      DROME_PUBLIC_URL: ${DROME_PUBLIC_URL:-}
+      # How often wanted songs are looked for in the library.
+      DROME_WISHLIST_CHECK_INTERVAL: ${DROME_WISHLIST_CHECK_INTERVAL:-5m}
+      # Lets other software read the wishlist (docs/wishlist-protocol.md).
+      # Empty turns the integration API off.
+      DROME_INTEGRATION_TOKEN: ${DROME_INTEGRATION_TOKEN:-}
+      # Users whose imported playlists stay private (comma-separated).
+      DROME_PRIVATE_PLAYLIST_OWNERS: ${DROME_PRIVATE_PLAYLIST_OWNERS:-}
+      # Optional: a Navidrome user allowed to scan and edit playlists, so
+      # imported albums / playlists stay in step without an open app.
+      DROME_NAVIDROME_SCAN_USER: ${DROME_NAVIDROME_SCAN_USER:-}
+      DROME_NAVIDROME_SCAN_PASSWORD: ${DROME_NAVIDROME_SCAN_PASSWORD:-}
+      # Discover inbox planner — builds picks at day-start; app only serves them.
+      DROME_OUTSIDE_PLAN_ENABLED: ${DROME_OUTSIDE_PLAN_ENABLED:-false}
+      DROME_OUTSIDE_PLAN_USERS: ${DROME_OUTSIDE_PLAN_USERS:-}
+      DROME_OUTSIDE_PLAN_AT: ${DROME_OUTSIDE_PLAN_AT:-5:00}
+      DROME_OUTSIDE_PLAN_TZ: ${DROME_OUTSIDE_PLAN_TZ:-UTC}
+      DROME_OUTSIDE_PLAN_INTERVAL: ${DROME_OUTSIDE_PLAN_INTERVAL:-24h}
+      DROME_OUTSIDE_PLAN_ON_START: ${DROME_OUTSIDE_PLAN_ON_START:-true}
+      DROME_OUTSIDE_PLAN_PER_RUN: ${DROME_OUTSIDE_PLAN_PER_RUN:-50}
+      DROME_OUTSIDE_PLAN_PER_ARTIST: ${DROME_OUTSIDE_PLAN_PER_ARTIST:-3}
+      DROME_OUTSIDE_PLAN_SEED_ARTISTS: ${DROME_OUTSIDE_PLAN_SEED_ARTISTS:-25}
+      DROME_OUTSIDE_PLAN_MAX_ACTIVE: ${DROME_OUTSIDE_PLAN_MAX_ACTIVE:-100}
+      # LRCLIB synced .lrc sidecars (word-timed preferred) next to library audio.
+      DROME_LYRICS_SYNC: ${DROME_LYRICS_SYNC:-true}
+      DROME_LYRICS_BACKFILL: ${DROME_LYRICS_BACKFILL:-true}
+      DROME_LYRICS_SYNC_DELAY: ${DROME_LYRICS_SYNC_DELAY:-400ms}
+      DROME_LYRICS_BACKFILL_MAX: ${DROME_LYRICS_BACKFILL_MAX:-0}
+      # Segment-constrained CTC word timing (Demucs + MMS_FA). Off by default.
+      DROME_LYRICS_ALIGN: ${DROME_LYRICS_ALIGN:-false}
+      DROME_LYRICS_ALIGN_LINE_SEARCH_MS: ${DROME_LYRICS_ALIGN_LINE_SEARCH_MS:-1500}
+      DROME_LYRICS_ALIGN_GAP: ${DROME_LYRICS_ALIGN_GAP:-5s}
+      DROME_LYRICS_ALIGN_NICE: ${DROME_LYRICS_ALIGN_NICE:-true}
+      # Karaoke: instrumentals (vocals removed) made on request with Demucs, cached
+      # under /data/singalong. auto = on when torch/demucs import.
+      DROME_SINGALONG: ${DROME_SINGALONG:-auto}
+      DROME_SINGALONG_LEVELS: ${DROME_SINGALONG_LEVELS:-0,20,45}
+      DROME_SINGALONG_CACHE_MB: ${DROME_SINGALONG_CACHE_MB:-8192}
+      DROME_SINGALONG_THREADS: ${DROME_SINGALONG_THREADS:-}
+      # Books: search public catalogues (Hardcover / Open Library / Google
+      # Books), keep a book wishlist, and read the Navidrome "Audiobooks"
+      # library (Author/Title/ folders with audiobook files and/or an EPUB).
+      DROME_BOOKS_DIR: /audiobooks
+      DROME_BOOKS_LANGUAGE: ${DROME_BOOKS_LANGUAGE:-en}
+      DROME_HARDCOVER_TOKEN: ${DROME_HARDCOVER_TOKEN:-}
+      DROME_GOOGLE_BOOKS_API_KEY: ${DROME_GOOGLE_BOOKS_API_KEY:-}
+      # Meditation library upkeep: tag untagged packs/sessions, then rescan.
+      DROME_MEDITATION_DIR: /meditation
+      DROME_MEDITATION_AUTOTAG: ${DROME_MEDITATION_AUTOTAG:-true}
+    volumes:
+      - ./data/drome-server:/data
+      - ${DROME_MUSIC_HOST_DIR:-./music}:/music
+      - ${DROME_BOOKS_HOST_DIR:-./audiobooks}:/audiobooks
+      - ${DROME_MEDITATION_HOST_DIR:-./meditation}:/meditation
+    networks:
+      - navidrome_default
+
+  # Guest remote access (Cloudflare Tunnel). Start with:
+  #   CLOUDFLARE_TUNNEL_TOKEN=... docker compose --profile cloudflare up -d
+  # Public hostnames are configured in the Cloudflare Zero Trust tunnel UI.
+  cloudflared:
+    profiles: ["cloudflare"]
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks:
+      - navidrome_default
+
+networks:
+  navidrome_default:
+    external: true

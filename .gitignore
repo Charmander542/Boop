@@ -1,0 +1,34 @@
+# macOS
+.DS_Store
+
+# Xcode
+ios/.dd/
+ios/build/
+ios/.derivedData*/
+*.xcuserdatad/
+xcuserdata/
+DerivedData/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Go
+.gopath/
+server/bin/
+server/drome-server
+server/*.db
+server/*.db-*
+server/data/
+
+# Python (server/audio_tag.py tests)
+__pycache__/
+
+# Local env / secrets
+.env
+data/
+ios/PodcastKit/Sources/
+
+# Local scratch / screenshots
+tmp/
+private/fulfiller/drome-fulfiller

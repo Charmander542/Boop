@@ -1,0 +1,154 @@
+import Foundation
+import GroupActivities
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+/// FaceTime SharePlay, done the way Aura does it (GPL-3.0 — see NOTICE):
+/// everyone plays the music on their own phone from their own server, and the
+/// phones keep each other in step with small state messages — the queue, the
+/// position, play or pause. No AVPlayer coordinator, so each phone keeps its
+/// normal playback (and its normal stall recovery); nobody waits on the
+/// slowest phone, and nobody's audio crosses the call.
+///
+/// The activity payload stays empty so every phone subscribes to the same
+/// `sessions()` stream. Queue authority, revisions, and drift live in
+/// `JamSessionReducer`. Joining without FaceTime (a companion-server room)
+/// is a separate path: Connect is one active player, not a shared jam.
+///
+/// Keep the activity payload empty and stable so every phone subscribes to
+/// the same `sessions()` stream.
+struct DromeListenTogether: GroupActivity {
+    static let activityIdentifier = "drome.app.listenTogether"
+
+    var metadata: GroupActivityMetadata {
+        var meta = GroupActivityMetadata()
+        meta.title = "Listen Together on Boop"
+        meta.type = .listenTogether
+        return meta
+    }
+}
+
+/// Single app-wide `sessions()` subscriber. Cancelling that loop (or starting
+/// a second one) drops FaceTime sessions on the floor. If the stream ends,
+/// start it again so a relaunch or a dropped subscription can rejoin.
+@MainActor
+final class SharePlayRuntime {
+    static let shared = SharePlayRuntime()
+
+    private var listenTask: Task<Void, Never>?
+    private weak var engine: PlayerEngine?
+    private var pendingSession: GroupSession<DromeListenTogether>?
+
+    func startListening() {
+        guard listenTask == nil else { return }
+        listenTask = Task { [weak self] in
+            for await session in DromeListenTogether.sessions() {
+                self?.deliver(session)
+            }
+            // The system ended the sequence (rare). Wait, then subscribe again
+            // so a jam that is still up can be rejoined.
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            await MainActor.run {
+                guard let self else { return }
+                self.listenTask = nil
+                self.startListening()
+            }
+        }
+    }
+
+    func bind(_ engine: PlayerEngine?) {
+        self.engine = engine
+        if let pendingSession, let engine {
+            self.pendingSession = nil
+            engine.attachSharePlaySession(pendingSession)
+        }
+    }
+
+    private func deliver(_ session: GroupSession<DromeListenTogether>) {
+        if let engine {
+            engine.attachSharePlaySession(session)
+        } else {
+            pendingSession = session
+        }
+    }
+}
+
+enum SharePlayLauncher {
+    @MainActor
+    static func start(from engine: PlayerEngine) {
+        SharePlayRuntime.shared.startListening()
+        let activity = DromeListenTogether()
+        Task { @MainActor in
+            // Already on a FaceTime call that has this activity: join it.
+            // Do not seed — the host's snapshot is the queue.
+            if engine.isEligibleForSharePlay {
+                await activateInFaceTime(activity, engine: engine, seed: false)
+                return
+            }
+            if engine.current?.song == nil {
+                engine.sharePlayNotice = "Play a song, start a FaceTime call, then tap Start on both phones."
+                return
+            }
+            do {
+                #if os(iOS)
+                engine.markSharePlayStartedHere()
+                let picker = try await GroupActivitySharingController(activity)
+                guard let host = topViewController() else {
+                    await activateInFaceTime(activity, engine: engine, seed: true)
+                    return
+                }
+                host.present(picker, animated: true)
+                engine.sharePlayNotice = "Pick the FaceTime call, then they tap Join in Boop."
+                #else
+                await activateInFaceTime(activity, engine: engine, seed: true)
+                #endif
+            } catch {
+                await activateInFaceTime(activity, engine: engine, seed: true)
+            }
+        }
+    }
+
+    @MainActor
+    private static func activateInFaceTime(
+        _ activity: DromeListenTogether,
+        engine: PlayerEngine,
+        seed: Bool
+    ) async {
+        switch await activity.prepareForActivation() {
+        case .activationPreferred:
+            do {
+                if seed {
+                    engine.markSharePlayStartedHere()
+                }
+                let started = try await activity.activate()
+                if started {
+                    engine.sharePlayNotice = seed
+                        ? "Jam started. Everyone on the call gets a prompt to open it in Boop."
+                        : "Joining the jam…"
+                } else {
+                    engine.sharePlayNotice = "FaceTime didn’t start SharePlay. Try Start again, or share Boop from the FaceTime SharePlay button."
+                }
+            } catch {
+                engine.sharePlayNotice = "Couldn’t join the jam. Both of you: FaceTime + Boop open, then tap Start."
+            }
+        default:
+            engine.sharePlayNotice = "Start FaceTime first. Then both of you tap Start on Now Playing."
+        }
+    }
+
+    #if os(iOS)
+    @MainActor
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let root = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+        var top = root
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+    #endif
+}
