@@ -72,7 +72,9 @@ final class AppEnvironment: ObservableObject {
         // activate(password from Keychain) returns early and LoginView wins.
         // Build the offline fixture session in memory — never touch Keychain.
         // (The Mac uses it for CI screenshots of the sidebar layout.)
-        if Self.isUITestLaunch {
+        if installScreenshotSessionIfRequested() {
+            // Debug builds only: App Store screenshots against a real server.
+        } else if Self.isUITestLaunch {
             installUITestOfflineSession()
         } else if let account = accounts.activeAccount {
             activate(account)
@@ -180,6 +182,26 @@ final class AppEnvironment: ObservableObject {
         UITestLibraryFixtures.install(serverKey: account.serverKey)
     }
     #endif
+
+    /// App Store screenshots (`ios/scripts/ci-screenshots-store.sh`): signs in
+    /// to the server named by `-ScreenshotServer <url> -ScreenshotUser <name>
+    /// -ScreenshotPassword <password>` without the sign-in screen, the tour or
+    /// the Keychain. Debug builds only; a release build ignores the flags.
+    private func installScreenshotSessionIfRequested() -> Bool {
+        #if DEBUG && (os(iOS) || os(macOS))
+        let defaults = UserDefaults.standard
+        guard let raw = defaults.string(forKey: "ScreenshotServer"), let url = URL(string: raw),
+              let user = defaults.string(forKey: "ScreenshotUser"),
+              let password = defaults.string(forKey: "ScreenshotPassword") else { return false }
+        let account = Account(serverURL: url, username: user, allowSelfSigned: false)
+        accounts.add(account, password: password)
+        OnboardingPreference.markCompleted(userKey: account.userKey)
+        bindSession(account: account, password: password)
+        return true
+        #else
+        return false
+        #endif
+    }
 
     /// Binds `AppSession` with an explicit password (no Keychain read).
     private func bindSession(account: Account, password: String) {

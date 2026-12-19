@@ -61,3 +61,31 @@ jobs:
           name: ipad-screenshots
           path: shots
           retention-days: 7
+
+  store:
+    if: github.repository == 'Charmander542/Boop'
+    name: App Store screenshots
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Build
+        run: |
+          xcodebuild -project ios/Drome.xcodeproj -scheme Drome -configuration Debug \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            build > build.log 2>&1 || { grep -E ": error: " build.log | sort -u | head -50; exit 1; }
+      - name: Screenshots
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/*.app | grep -v Watch | head -1)
+          ios/scripts/ci-screenshots-store.sh "$APP" store iphone
+          xcrun simctl shutdown all
+          ios/scripts/ci-screenshots-store.sh "$APP" store ipad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots
+          path: store
+          retention-days: 14
