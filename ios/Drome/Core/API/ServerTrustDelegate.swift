@@ -1,7 +1,8 @@
 import Foundation
 
-/// URLSession delegate that optionally accepts self-signed certificates for a
-/// specific host (the user's own server), keeping every other host on normal
+/// URLSession delegate for the listener's own server when "Allow self-signed
+/// certificate" is on. That host's first certificate is remembered and only it
+/// is accepted afterwards (`CertificatePins`); every other host stays on normal
 /// system trust evaluation.
 final class ServerTrustDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     private let trustedHost: String?
@@ -10,32 +11,17 @@ final class ServerTrustDelegate: NSObject, URLSessionDelegate, URLSessionTaskDel
         self.trustedHost = trustedHost
     }
 
-    private func credential(for challenge: URLAuthenticationChallenge) -> URLCredential? {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trustedHost,
-              challenge.protectionSpace.host.caseInsensitiveCompare(trustedHost) == .orderedSame,
-              let trust = challenge.protectionSpace.serverTrust
-        else { return nil }
-        return URLCredential(trust: trust)
-    }
-
     func urlSession(_ session: URLSession,
                     didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let credential = credential(for: challenge) {
-            completionHandler(.useCredential, credential)
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
+        let (disposition, credential) = CertificatePins.answer(challenge, trustedHost: trustedHost)
+        completionHandler(disposition, credential)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let credential = credential(for: challenge) {
-            completionHandler(.useCredential, credential)
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
+        let (disposition, credential) = CertificatePins.answer(challenge, trustedHost: trustedHost)
+        completionHandler(disposition, credential)
     }
 }

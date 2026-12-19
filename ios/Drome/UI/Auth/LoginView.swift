@@ -13,6 +13,9 @@ struct LoginView: View {
     @State private var showAdvanced = false
     @State private var isWorking = false
     @State private var errorMessage: String?
+    /// Set when the server's self-signed certificate no longer matches the one
+    /// Boop saved, so the error can offer to forget the old one.
+    @State private var certificateChangedHost: String?
     @State private var showSavedAccounts = false
     @State private var signInTask: Task<Void, Never>?
     @State private var appeared = false
@@ -54,6 +57,9 @@ struct LoginView: View {
                                 formFields
                                     .padding(.horizontal, 28)
 
+                                cleartextNotice
+                                    .padding(.horizontal, 28)
+
                                 if isWorking {
                                     HStack(spacing: 10) {
                                         ProgressView().tint(.white)
@@ -76,6 +82,21 @@ struct LoginView: View {
                                     .padding(.horizontal, 28)
                                     .padding(.top, 16)
                                     .id("loginError")
+
+                                    if let host = certificateChangedHost {
+                                        Button {
+                                            CertificatePins.forget(host: host)
+                                            certificateChangedHost = nil
+                                            signIn()
+                                        } label: {
+                                            Text("Forget the old certificate and connect")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(DromeTheme.accent)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(.horizontal, 28)
+                                        .padding(.top, 8)
+                                    }
                                 }
 
                                 advancedSection
@@ -328,9 +349,39 @@ struct LoginView: View {
                 }
                 .tint(DromeTheme.accent)
                 .padding(.horizontal, 4)
+                if allowSelfSigned {
+                    Text("Only for a server you run yourself. Boop remembers the certificate it sees the first time and refuses a different one after that.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
             }
             .padding(.top, 8)
             .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    /// A warning under the fields while the address is plain http://.
+    @ViewBuilder
+    private var cleartextNotice: some View {
+        let risk = normalizedURL(serverURL).map(ServerURLNormalization.cleartextRisk) ?? .encrypted
+        if risk != .encrypted {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: risk == .internet ? "lock.open.fill" : "lock.open")
+                    .foregroundStyle(risk == .internet ? Color.orange : Color.white.opacity(0.5))
+                Text(risk == .internet
+                     ? "This address isn't encrypted. Your sign-in and everything you play would cross the internet where others can read them. Use https:// if your server has it."
+                     : "This address isn't encrypted. That's usual on a home network, but anyone on the same Wi-Fi could read your sign-in. Use https:// if your server has it.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(risk == .internet ? 0.85 : 0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 12)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("drome.login.cleartext-warning")
         }
     }
 
@@ -515,6 +566,7 @@ struct LoginView: View {
         signInTask?.cancel()
         isWorking = true
         errorMessage = nil
+        certificateChangedHost = nil
         focusedField = nil
 
         let account = Account(
@@ -534,7 +586,7 @@ struct LoginView: View {
             } catch let urlError as URLError where urlError.code == .cancelled {
             } catch {
                 if !Task.isCancelled {
-                    errorMessage = error.localizedDescription
+                    errorMessage = message(for: error, account: account)
                 }
             }
             if !Task.isCancelled {
@@ -542,6 +594,24 @@ struct LoginView: View {
             }
             signInTask = nil
         }
+    }
+
+    private func message(for error: Error, account: Account) -> String {
+        let certificateCodes: Set<URLError.Code> = [
+            .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+            .serverCertificateHasBadDate, .serverCertificateNotYetValid, .secureConnectionFailed,
+        ]
+        guard let urlError = error as? URLError, certificateCodes.contains(urlError.code),
+              let host = account.serverURL.host
+        else { return error.localizedDescription }
+        if account.allowSelfSigned && CertificatePins.hadMismatch(host: host) {
+            certificateChangedHost = host
+            return "This server's certificate has changed since Boop last connected. If you replaced it yourself, forget the old one. If you didn't, someone may be intercepting the connection."
+        }
+        if !account.allowSelfSigned {
+            return "Boop couldn't verify this server's certificate. If it's one you made yourself, turn on Allow self-signed certificate under More options."
+        }
+        return error.localizedDescription
     }
 
     private func cancelSignIn() {

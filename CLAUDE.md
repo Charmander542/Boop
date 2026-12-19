@@ -124,6 +124,12 @@ ios/scripts/run-clean-mode-tests.sh
 # iCloud sync (which settings travel, taste / podcast merges)
 ios/scripts/run-cloud-sync-tests.sh
 
+# Transport security (http:// warnings, self-signed certificate pinning; see docs/transport-security.md)
+ios/scripts/run-transport-security-tests.sh
+
+# Privacy manifests (every target that calls a required-reason API declares it in PrivacyInfo.xcprivacy)
+ios/scripts/run-privacy-manifest-tests.sh
+
 # Lyrics timing tests
 ios/scripts/test-lyrics-timing.sh
 ```

@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Security
 
 /// Minimal Subsonic client for the iMessage extension (search, cover, stream).
 final class MessagesSubsonic {
@@ -191,7 +192,14 @@ final class MessagesSubsonic {
     private struct ShareCreated: Decodable { var url: String }
 }
 
+/// Same rule as the app's `CertificatePins` (trust on first use): the system's
+/// answer for certificates it trusts, otherwise only the self-signed
+/// certificate the app saved for this host. The pins are shared through the
+/// app group under the same key, so a certificate the app refuses is refused
+/// here too.
 final class MessagesTrustDelegate: NSObject, URLSessionDelegate {
+    private static let appGroupID = "group.drome.app"
+    private static let pinsKey = "drome.certificatePins"
     private let trustedHost: String?
     init(trustedHost: String?) { self.trustedHost = trustedHost }
 
@@ -200,11 +208,29 @@ final class MessagesTrustDelegate: NSObject, URLSessionDelegate {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trustedHost,
               challenge.protectionSpace.host.caseInsensitiveCompare(trustedHost) == .orderedSame,
-              let trust = challenge.protectionSpace.serverTrust
+              let trust = challenge.protectionSpace.serverTrust,
+              !SecTrustEvaluateWithError(trust, nil),
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first
         else {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        completionHandler(.useCredential, URLCredential(trust: trust))
+        let fingerprint = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
+            .map { String(format: "%02X", $0) }.joined()
+        var host = challenge.protectionSpace.host.lowercased()
+        while host.hasSuffix(".") { host.removeLast() }
+        let defaults = UserDefaults(suiteName: Self.appGroupID) ?? .standard
+        var pins = defaults.dictionary(forKey: Self.pinsKey) as? [String: String] ?? [:]
+        switch pins[host] {
+        case nil:
+            pins[host] = fingerprint
+            defaults.set(pins, forKey: Self.pinsKey)
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        case fingerprint?:
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        default:
+            completionHandler(.performDefaultHandling, nil)
+        }
     }
 }

@@ -709,13 +709,7 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
     func urlSession(_ session: URLSession,
                     didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let trustedHost,
-           challenge.protectionSpace.host.caseInsensitiveCompare(trustedHost) == .orderedSame,
-           let trust = challenge.protectionSpace.serverTrust {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
+        let (disposition, credential) = CertificatePins.answer(challenge, trustedHost: trustedHost)
+        completionHandler(disposition, credential)
     }
 }
