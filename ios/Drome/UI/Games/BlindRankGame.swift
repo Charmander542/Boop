@@ -132,7 +132,7 @@ final class BlindRankModel: ObservableObject {
         var perArtist = 1
         switch theme {
         case .daily:
-            seed = GameRandom.dailySeed(serverKey: session.account.serverKey, date: Date()) ^ GameRandom.seed("five")
+            seed = GameRandom.dailySeed(date: Date()) ^ GameRandom.seed("five")
             pool = await GameLibrary.dailyCandidates(session: session, seed: seed)
             mix = .anything
         case .topArtist:

@@ -99,24 +99,18 @@ enum GameLibrary {
 
     // MARK: Pools
 
-    /// Today's Daily pool: songs at seeded positions in the library index,
-    /// so phones with a complete index draw the same songs. Falls back to
-    /// random songs on a thin or missing index (then it's just yours).
+    /// Today's Daily pool: the ids `GameRandom.dailyPicks` chooses out of
+    /// the library index, so everyone on a server draws the same songs even
+    /// when one phone's index is a few songs behind. Falls back to random
+    /// songs on a thin or missing index (then it's just yours).
     @MainActor
     static func dailyCandidates(session: AppSession, seed: UInt64) async -> [GameTrack] {
         let library = session.library
         let serverKey = session.account.serverKey
         let fromIndex: [GameTrack] = await Task.detached(priority: .userInitiated) {
-            guard let count = try? library.gameSongCount(serverKey: serverKey), count >= 40 else { return [] }
-            var random = GameRandom(seed: seed)
-            var positions = Set<Int>()
-            let want = min(count, 90)
-            var guardCount = 0
-            while positions.count < want, guardCount < want * 8 {
-                positions.insert(random.int(below: count))
-                guardCount += 1
-            }
-            let songs = (try? library.gameSongs(serverKey: serverKey, positions: positions.sorted())) ?? []
+            guard let ids = try? library.gameSongIDs(serverKey: serverKey), ids.count >= 40 else { return [] }
+            let picks = GameRandom.dailyPicks(ids: ids, seed: seed, count: 90)
+            let songs = (try? library.gameSongs(serverKey: serverKey, ids: picks)) ?? []
             return tracks(from: songs)
         }.value
         if fromIndex.count >= 28 { return fromIndex }

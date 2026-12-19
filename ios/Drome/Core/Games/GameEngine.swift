@@ -59,11 +59,32 @@ struct GameRandom: RandomNumberGenerator, Sendable {
         return hash
     }
 
-    /// One seed per server per calendar day, so everyone on a server whose
-    /// library index is complete gets the same Daily.
-    static func dailySeed(serverKey: String, date: Date, calendar: Calendar = .current) -> UInt64 {
+    /// One seed per calendar day. It leaves the server out on purpose: the
+    /// same Navidrome reached by its home address or a Tailscale name used
+    /// to deal two different Dailies. The song ids already belong to the
+    /// server, so `dailyPicks` still gives each library its own set.
+    static func dailySeed(date: Date, calendar: Calendar = .current) -> UInt64 {
         let day = calendar.dateComponents([.year, .month, .day], from: date)
-        return seed("daily|\(serverKey)|\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)")
+        return seed("daily|\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)")
+    }
+
+    /// Today's songs out of every id in the library: each id gets a score
+    /// from the seed and the lowest `count` win, returned in id order. A song
+    /// added or missing on one phone only moves the set if that song itself
+    /// would have made the cut, so phones whose library index is a little
+    /// behind still deal the same Daily (picking by row position used to
+    /// shift every pick when one song arrived).
+    static func dailyPicks(ids: [String], seed daySeed: UInt64, count: Int) -> [String] {
+        guard count > 0 else { return [] }
+        // FNV of the id, salted by the day, then a SplitMix step so ids that
+        // differ by one character don't land next to each other.
+        func score(_ id: String) -> UInt64 {
+            var mixer = GameRandom(seed: seed(id) ^ daySeed)
+            return mixer.next()
+        }
+        let ranked = Set(ids).map { (id: $0, score: score($0)) }
+            .sorted { $0.score != $1.score ? $0.score < $1.score : $0.id < $1.id }
+        return ranked.prefix(count).map(\.id).sorted()
     }
 
     /// "Daily #N": days since the Arcade opened.

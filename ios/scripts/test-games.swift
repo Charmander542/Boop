@@ -71,15 +71,27 @@ struct GameEngineTests {
         let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8))!
         let night = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23))!
         let tomorrow = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 8))!
-        check(GameRandom.dailySeed(serverKey: "srv", date: morning, calendar: calendar)
-              == GameRandom.dailySeed(serverKey: "srv", date: night, calendar: calendar),
+        check(GameRandom.dailySeed(date: morning, calendar: calendar)
+              == GameRandom.dailySeed(date: night, calendar: calendar),
               "daily seed holds all day")
-        check(GameRandom.dailySeed(serverKey: "srv", date: morning, calendar: calendar)
-              != GameRandom.dailySeed(serverKey: "srv", date: tomorrow, calendar: calendar),
+        check(GameRandom.dailySeed(date: morning, calendar: calendar)
+              != GameRandom.dailySeed(date: tomorrow, calendar: calendar),
               "daily seed changes the next day")
-        check(GameRandom.dailySeed(serverKey: "a", date: morning, calendar: calendar)
-              != GameRandom.dailySeed(serverKey: "b", date: morning, calendar: calendar),
-              "each server has its own daily")
+
+        let seed = GameRandom.dailySeed(date: morning, calendar: calendar)
+        let library = (0..<5000).map { String(format: "song-%05d", $0) }
+        let picks = GameRandom.dailyPicks(ids: library, seed: seed, count: 90)
+        check(picks.count == 90 && picks == picks.sorted(), "daily picks: 90 ids in id order")
+        check(GameRandom.dailyPicks(ids: library.reversed(), seed: seed, count: 90) == picks,
+              "daily picks ignore the index's row order")
+        let behind = library.filter { !picks.contains($0) }.dropLast(40)
+        check(GameRandom.dailyPicks(ids: Array(behind) + picks, seed: seed, count: 90) == picks,
+              "a phone missing a few songs still deals the same daily")
+        let grown = library + (0..<30).map { "new-\($0)" }
+        let overlap = Set(GameRandom.dailyPicks(ids: grown, seed: seed, count: 90)).intersection(picks).count
+        check(overlap >= 85, "thirty new songs barely move the daily (\(overlap) of 90 kept)")
+        check(GameRandom.dailyPicks(ids: library, seed: GameRandom.dailySeed(date: tomorrow, calendar: calendar), count: 90) != picks,
+              "tomorrow deals other songs")
         let first = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 12))!
         check(GameRandom.dailyNumber(date: first, calendar: calendar) == 1, "daily #1 is Dec 1")
         check(GameRandom.dailyNumber(date: morning, calendar: calendar) == 16, "daily #16 is Dec 16")

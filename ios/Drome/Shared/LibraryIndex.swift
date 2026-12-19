@@ -56,30 +56,25 @@ struct LibraryIndex: Sendable {
     }
 
     /// How many songs the index holds (the Arcade's Daily picks positions).
-    func gameSongCount(serverKey: String) throws -> Int {
+    /// Every indexed song id for the Daily's pick. Call off the main thread.
+    func gameSongIDs(serverKey: String) throws -> [String] {
         try database.pool.read { db in
-            try Int.fetchOne(
-                db, sql: "SELECT COUNT(*) FROM library_songs WHERE server_key = ?",
-                arguments: [serverKey]) ?? 0
+            try String.fetchAll(
+                db, sql: "SELECT id FROM library_songs WHERE server_key = ?",
+                arguments: [serverKey])
         }
     }
 
-    /// Songs at stable positions (ordered by id): the same positions give the
-    /// same songs on every phone with a complete index, so everyone on a
-    /// server plays the same Daily. Call off the main thread.
-    func gameSongs(serverKey: String, positions: [Int]) throws -> [Song] {
-        try database.pool.read { db in
-            var songs: [Song] = []
-            for position in positions {
-                guard let json = try String.fetchOne(
-                    db,
-                    sql: "SELECT song_json FROM library_songs WHERE server_key = ? ORDER BY id LIMIT 1 OFFSET ?",
-                    arguments: [serverKey, position]),
-                    let song = Self.decode(Song.self, json)
-                else { continue }
-                songs.append(song)
-            }
-            return songs
+    /// The indexed songs with these ids, in id order. Call off the main thread.
+    func gameSongs(serverKey: String, ids: [String]) throws -> [Song] {
+        guard !ids.isEmpty else { return [] }
+        return try database.pool.read { db in
+            let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")
+            let jsons = try String.fetchAll(
+                db,
+                sql: "SELECT song_json FROM library_songs WHERE server_key = ? AND id IN (\(marks)) ORDER BY id",
+                arguments: StatementArguments([serverKey] + ids))
+            return jsons.compactMap { Self.decode(Song.self, $0) }
         }
     }
 

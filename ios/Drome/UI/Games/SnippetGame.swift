@@ -138,7 +138,7 @@ final class SnippetGameModel: ObservableObject {
         var built: [SnippetRound] = []
         switch mode {
         case .daily:
-            let seed = GameRandom.dailySeed(serverKey: session.account.serverKey, date: Date())
+            let seed = GameRandom.dailySeed(date: Date())
             let pool = await GameLibrary.dailyCandidates(session: session, seed: seed)
             built = GameLibrary.snippetRounds(
                 candidates: pool, choicePool: pool, plan: SnippetScoring.dailyPlan,
