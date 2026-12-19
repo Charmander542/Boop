@@ -7,8 +7,22 @@ server: the basic Boop server just keeps the list and notices when an item
 shows up in the Navidrome library (because you bought it and added it, for
 example). Other software can read the list through the integration API below.
 
-All app routes use the same Subsonic-style auth as the rest of the companion
-(`u`, `t`, `s` query parameters, checked against Navidrome).
+All app routes use the same Subsonic-style auth as the rest of the companion,
+checked against Navidrome. Send it as `X-Drome-User`, `X-Drome-Token` and
+`X-Drome-Salt` headers; `u`, `t`, `s` query parameters also work, for URLs
+handed to a player or image loader that can't add headers.
+
+Failed sign-ins are rate limited (`server/auth_limit.go`): 10 failures in 10
+minutes for one username from one address blocks that pair for 15 minutes,
+30 from one address blocks it for 30 minutes, and more than 30 a minute
+overall pauses addresses that haven't signed in during the last day. Blocked
+calls get `429` with `Retry-After`. Behind a reverse proxy on the same machine
+or network, the last `X-Forwarded-For` entry is taken as the caller's address.
+The integration token below is limited the same way.
+
+The only routes without auth are `GET /health`, share pages (`/s/{token}`,
+whose 24-character random token is the secret) and the Apple app-site
+association file.
 
 ## Songs, albums and playlists
 

@@ -126,7 +126,16 @@ func main() {
 	go srv.singalong.run(ctx)
 	go meditation.run(ctx)
 
-	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv.routes()}
+	// No WriteTimeout: /connect/events streams and book / karaoke audio
+	// downloads can run long. The header and idle limits stop slow clients
+	// from holding connections open.
+	httpSrv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           srv.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -226,16 +226,19 @@ struct DromeWishlistClient {
     /// Provides fresh Subsonic auth query items (u/t/s and friends).
     let authItems: () -> [URLQueryItem]
 
-    private func url(_ path: String, extraQuery: [URLQueryItem] = []) throws -> URL {
+    /// - Parameter includeAuth: Put u / t / s in the query. Only for URLs
+    ///   handed to players and image loaders, which can't add headers; API
+    ///   calls send them as X-Drome-* headers so they stay out of proxy logs.
+    private func url(_ path: String, extraQuery: [URLQueryItem] = [], includeAuth: Bool = true) throws -> URL {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw WishlistError.notConfigured
         }
         var base = components.path
         if base.hasSuffix("/") { base.removeLast() }
         components.path = base + path
-        var items = authItems().filter { ["u", "t", "s"].contains($0.name) }
+        var items = includeAuth ? authItems().filter { ["u", "t", "s"].contains($0.name) } : []
         items.append(contentsOf: extraQuery)
-        components.queryItems = items
+        components.queryItems = items.isEmpty ? nil : items
         guard let url = components.url else { throw WishlistError.notConfigured }
         return url
     }
@@ -244,8 +247,12 @@ struct DromeWishlistClient {
                          extraQuery: [URLQueryItem] = [],
                          body: (some Encodable)? = Optional<Int>.none,
                          timeout: TimeInterval? = nil) async throws -> (Data, Int) {
-        var request = URLRequest(url: try url(path, extraQuery: extraQuery))
+        var request = URLRequest(url: try url(path, extraQuery: extraQuery, includeAuth: false))
         request.httpMethod = method
+        let auth = Dictionary(authItems().map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+        request.setValue(auth["u"], forHTTPHeaderField: "X-Drome-User")
+        request.setValue(auth["t"], forHTTPHeaderField: "X-Drome-Token")
+        request.setValue(auth["s"], forHTTPHeaderField: "X-Drome-Salt")
         // Companion GETs (mixes, search, list) should fail fast; leave session
         // defaults for long POSTs/downloads that share this URLSession.
         if let timeout {

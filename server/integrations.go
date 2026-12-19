@@ -27,11 +27,23 @@ func (s *server) requireIntegration(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "integrations are off (DROME_INTEGRATION_TOKEN)")
 			return
 		}
+		ip := clientIP(r)
+		var limiter *authLimiter
+		if s.navidrome != nil {
+			limiter = s.navidrome.limiter
+		}
+		if ok, wait := limiter.allow(ip, "integration"); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			writeError(w, http.StatusTooManyRequests, "too many failed sign-ins; try again later")
+			return
+		}
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(got)), []byte(s.integrationToken)) != 1 {
+			limiter.fail(ip, "integration")
 			writeError(w, http.StatusUnauthorized, "bad integration token")
 			return
 		}
+		limiter.succeed(ip, "integration")
 		next(w, r)
 	}
 }

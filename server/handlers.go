@@ -61,7 +61,27 @@ func (s *server) routes() http.Handler {
 	s.registerBookRoutes(mux)
 	s.registerArrivalRoutes(mux)
 	s.registerIntegrationRoutes(mux)
-	return logRequests(mux)
+	return logRequests(hardenRequests(mux))
+}
+
+// maxRequestBody caps what a client can upload in one request. The app's
+// largest bodies (a Connect queue snapshot, a shared playlist) are far smaller.
+const maxRequestBody = 8 << 20
+
+// hardenRequests caps request bodies and adds headers that stop browsers from
+// sniffing JSON as HTML, framing the share pages or leaking share links in
+// the Referer header.
+func hardenRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+		}
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func logRequests(next http.Handler) http.Handler {

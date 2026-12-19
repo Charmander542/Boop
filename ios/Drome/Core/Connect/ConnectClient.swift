@@ -22,16 +22,19 @@ struct DromeConnectClient {
     let session: URLSession
     let authItems: () -> [URLQueryItem]
 
-    private func url(_ path: String, extraQuery: [URLQueryItem] = []) throws -> URL {
+    /// - Parameter includeAuth: Put u / t / s in the query. Only for URLs
+    ///   handed to players and image loaders, which can't add headers; API
+    ///   calls send them as X-Drome-* headers so they stay out of proxy logs.
+    private func url(_ path: String, extraQuery: [URLQueryItem] = [], includeAuth: Bool = true) throws -> URL {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw ConnectError.notConfigured
         }
         var base = components.path
         if base.hasSuffix("/") { base.removeLast() }
         components.path = base + path
-        var items = authItems().filter { ["u", "t", "s"].contains($0.name) }
+        var items = includeAuth ? authItems().filter { ["u", "t", "s"].contains($0.name) } : []
         items.append(contentsOf: extraQuery)
-        components.queryItems = items
+        components.queryItems = items.isEmpty ? nil : items
         guard let url = components.url else { throw ConnectError.notConfigured }
         return url
     }
@@ -39,8 +42,12 @@ struct DromeConnectClient {
     private func sendRaw(path: String, method: String,
                          extraQuery: [URLQueryItem] = [],
                          body: (some Encodable)? = Optional<Int>.none) async throws -> Data {
-        var request = URLRequest(url: try url(path, extraQuery: extraQuery))
+        var request = URLRequest(url: try url(path, extraQuery: extraQuery, includeAuth: false))
         request.httpMethod = method
+        let auth = Dictionary(authItems().map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+        request.setValue(auth["u"], forHTTPHeaderField: "X-Drome-User")
+        request.setValue(auth["t"], forHTTPHeaderField: "X-Drome-Token")
+        request.setValue(auth["s"], forHTTPHeaderField: "X-Drome-Salt")
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
