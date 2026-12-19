@@ -373,7 +373,13 @@ struct NowPlayingView: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
+            // One caption line tall whatever shows here: the Jam pill is
+            // taller and spills into the gaps above and below instead of
+            // pushing the picker and controls down.
             headerSubtitle
+                .frame(height: 18)
+                .frame(maxWidth: .infinity)
+                .zIndex(1)
                 .padding(.bottom, 6)
             panePicker
                 // Leaves room either side for the Karaoke toggle on Lyrics.

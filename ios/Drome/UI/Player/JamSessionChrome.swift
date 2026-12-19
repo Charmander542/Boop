@@ -6,28 +6,22 @@ import SwiftUI
 /// group is connecting, synced, reconnecting, or done.
 struct JamSessionPill: View {
     @EnvironmentObject private var player: PlayerEngine
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var showSheet: Bool
 
+    /// Slim enough to sit in Now Playing's one-line caption slot (the
+    /// player pins that slot's height, so the controls below never move).
+    /// Touch targets stay 44pt tall by reaching past the drawn capsule.
+    static let height: CGFloat = 28
+
     var body: some View {
-        let stacked = dynamicTypeSize >= .xxxLarge
-        Group {
-            if stacked {
-                VStack(alignment: .leading, spacing: 8) {
-                    statusRow
-                    actionRow
-                }
-            } else {
-                HStack(spacing: 8) {
-                    statusRow
-                    Spacer(minLength: 4)
-                    actionRow
-                }
-            }
+        HStack(spacing: 8) {
+            statusRow
+            Spacer(minLength: 4)
+            actionRow
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.height)
         .background(pillFill, in: Capsule())
         .padding(.horizontal, 20)
         .opacity(dimmed ? 0.45 : 1)
@@ -44,26 +38,26 @@ struct JamSessionPill: View {
                     .font(.caption.weight(.bold))
                     .accessibilityHidden(true)
                 if !player.jamParticipants.isEmpty {
-                    JamAvatarStack(participants: player.jamParticipants)
+                    JamAvatarStack(participants: player.jamParticipants, diameter: 20)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        .minimumScaleFactor(0.8)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityIdentifier(statusIdentifier)
-                    if player.jamParticipants.contains(where: \.isCatchingUp) {
-                        Text("Catching up")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.8))
-                            .accessibilityIdentifier("drome.shareplay.catching-up")
-                    }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier(statusIdentifier)
+                if player.jamParticipants.contains(where: \.isCatchingUp) {
+                    Text("· Catching up")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                        .accessibilityIdentifier("drome.shareplay.catching-up")
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(.white)
-            .frame(maxWidth: stackedWidth, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .frame(height: Self.height)
+            .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)
         .disabled(dimmed)
@@ -77,20 +71,20 @@ struct JamSessionPill: View {
                 Button("Close") { player.dismissJamEnded() }
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44)
+                    .frame(height: Self.height)
+                    .contentShape(Rectangle().inset(by: -8))
                     .accessibilityIdentifier("drome.shareplay.dismiss-ended")
             } else if player.sharePlayActive || player.jamPhase == .reconnecting || player.jamPhase == .connecting {
                 Button("Leave") { player.leaveSharePlay() }
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44)
+                    .frame(height: Self.height)
+                    .contentShape(Rectangle().inset(by: -8))
                     .accessibilityIdentifier("drome.shareplay.leave")
             }
         }
-    }
-
-    private var stackedWidth: CGFloat? {
-        dynamicTypeSize >= .xxxLarge ? .infinity : nil
     }
 
     private var title: String {
@@ -154,12 +148,13 @@ struct JamSessionPill: View {
 
 struct JamAvatarStack: View {
     var participants: [JamParticipant]
+    var diameter: CGFloat? = nil
     private let shown = 3
 
     var body: some View {
         HStack(spacing: -6) {
             ForEach(Array(participants.prefix(shown))) { person in
-                JamInitialCircle(initial: person.initial, host: person.isHost)
+                JamInitialCircle(initial: person.initial, host: person.isHost, fixedDiameter: diameter)
             }
             if participants.count > shown {
                 Text("+\(participants.count - shown)")
@@ -177,7 +172,9 @@ struct JamAvatarStack: View {
 struct JamInitialCircle: View {
     var initial: String
     var host: Bool = false
-    @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 22
+    var fixedDiameter: CGFloat? = nil
+    @ScaledMetric(relativeTo: .caption) private var scaledDiameter: CGFloat = 22
+    private var diameter: CGFloat { fixedDiameter ?? scaledDiameter }
 
     var body: some View {
         Text(initial)
