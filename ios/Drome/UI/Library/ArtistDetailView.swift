@@ -417,6 +417,20 @@ struct ArtistDetailView: View {
         }
     }
 
+    /// When the hero is Navidrome's grey "no picture" stand-in (it loads as
+    /// nil), find a photo through the companion or Deezer and show that.
+    private func replaceMissingHero(_ artist: ArtistWithAlbums) {
+        guard let hero = heroImageURL else { return }
+        Task {
+            guard await ImageLoader.shared.image(for: hero) == nil,
+                  let portrait = await session.artistImages.resolve(
+                    artistId: artist.id, name: artist.name, wishlist: session.wishlist),
+                  heroImageURL == hero
+            else { return }
+            heroImageURL = portrait
+        }
+    }
+
     /// First available hero URL — cached portrait, then Navidrome. Never upgraded later.
     private func provisionalHeroURL(_ artist: ArtistWithAlbums) -> URL? {
         if let cached = session.artistImages.memoryURL(artistId: artist.id) {
@@ -542,6 +556,7 @@ struct ArtistDetailView: View {
                         heroImageURL = hero
                         ImageLoader.shared.prefetch([hero], limit: 1, priority: .userInitiated)
                     }
+                    replaceMissingHero(page.artist)
                     warmImages(artist: page.artist, songs: page.topSongs ?? [])
 
                 case .artist(let fetched):
@@ -551,6 +566,7 @@ struct ArtistDetailView: View {
                         heroImageURL = hero
                         ImageLoader.shared.prefetch([hero], limit: 1, priority: .userInitiated)
                     }
+                    replaceMissingHero(fetched)
                     // Warm the portrait for the *next* visit; this hero stays.
                     Task {
                         _ = await session.artistImages.resolve(

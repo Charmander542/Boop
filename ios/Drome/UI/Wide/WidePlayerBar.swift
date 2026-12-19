@@ -14,6 +14,7 @@ struct WidePlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var clock: PlaybackClock
     @EnvironmentObject private var session: AppSession
+    @EnvironmentObject private var ratings: RatingsStore
     @Environment(\.dromeAccent) private var accent
 
     var nowPlayingShown: Bool
@@ -25,7 +26,8 @@ struct WidePlayerBar: View {
     /// The scrubber's value while it's being dragged; nil follows the clock.
     @State private var scrubbing: Double?
 
-    static let height: CGFloat = 80
+    /// Tall enough that the play button and scrubber don't crowd the top edge.
+    static let height: CGFloat = 96
 
     private var remote: Bool { session.connect?.isRemote == true }
 
@@ -39,10 +41,11 @@ struct WidePlayerBar: View {
                 .frame(minWidth: 150, idealWidth: 260, maxWidth: 320, alignment: .leading)
                 .layoutPriority(1)
             Spacer(minLength: 0)
-            VStack(spacing: 4) {
+            VStack(spacing: 8) {
                 transport
                 scrubber
             }
+            .padding(.top, 4)
             .frame(minWidth: 260, idealWidth: 480, maxWidth: 560)
             .layoutPriority(2)
             Spacer(minLength: 0)
@@ -62,8 +65,8 @@ struct WidePlayerBar: View {
     @ViewBuilder
     private var nowPlaying: some View {
         if let song = player.current?.song {
-            Button(action: openNowPlaying) {
-                HStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: openNowPlaying) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(DromeTheme.elevated2)
@@ -71,25 +74,43 @@ struct WidePlayerBar: View {
                     }
                     .frame(width: 54, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(song.title.isEmpty ? "Unknown Title" : song.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(DromeTheme.ink)
-                            .lineLimit(1)
-                        Text(song.displayArtist)
-                            .font(.caption)
-                            .foregroundStyle(DromeTheme.muted)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help("Show Now Playing")
+                .accessibilityLabel("\(song.title), \(song.displayArtist)")
+                .accessibilityHint("Opens Now Playing")
+                .accessibilityIdentifier("boop.bar.open")
+                VStack(alignment: .leading, spacing: 1) {
+                    Button(action: openNowPlaying) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(song.title.isEmpty ? "Unknown Title" : song.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(DromeTheme.ink)
+                                    .lineLimit(1)
+                                ratingBadge(for: song)
+                            }
+                            Text(song.displayArtist)
+                                .font(.caption)
+                                .foregroundStyle(DromeTheme.muted)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show Now Playing")
+                    .accessibilityHidden(true)
+                    // Stars sit outside the Now Playing buttons so a click
+                    // rates the song instead of opening the player.
+                    StarRatingControl(rating: ratings.rating(for: song), size: 11, spacing: 1) {
+                        ratings.setRating($0, for: song)
+                    }
+                    .padding(.leading, -5)
+                    .help("Rate this song")
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .help("Show Now Playing")
-            .accessibilityLabel("\(song.title), \(song.displayArtist)")
-            .accessibilityHint("Opens Now Playing")
-            .accessibilityIdentifier("boop.bar.open")
         } else {
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -102,6 +123,24 @@ struct WidePlayerBar: View {
                     .font(.subheadline)
                     .foregroundStyle(DromeTheme.muted)
             }
+        }
+    }
+
+    /// The song's rating as a small "★ 4" beside its title, tinted like the
+    /// stars; nothing when it's unrated.
+    @ViewBuilder
+    private func ratingBadge(for song: Song) -> some View {
+        let rating = min(5, max(0, ratings.rating(for: song)))
+        if rating > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text("\(rating)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+            }
+            .foregroundStyle(RatingStyle.color(for: rating))
+            .fixedSize()
+            .accessibilityLabel("\(rating) of 5 stars")
         }
     }
 

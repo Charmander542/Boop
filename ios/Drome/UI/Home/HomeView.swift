@@ -242,7 +242,11 @@ struct HomeView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
+        // On the iPad's sidebar layout the bar stays (see-through) because it
+        // holds the button that brings a hidden sidebar back; hidden, that
+        // button ended up under the Vibe Tuner photo with no way to reach it.
+        .toolbar(isWideLayout ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(isPresented: $showTuneSheet, onDismiss: refreshTunePrompt) {
             NavigationStack {
                 TuneTasteView(presentedAsSheet: true)

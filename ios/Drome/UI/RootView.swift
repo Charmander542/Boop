@@ -6,8 +6,10 @@ import UIKit
 struct RootView: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject private var accentStore = AccentStore.shared
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     @State private var showOnboarding = false
+    #endif
+    #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// The sidebar layout on an iPad with room for it (full screen or a wide
@@ -29,13 +31,35 @@ struct RootView: View {
                     .id(session.id)
                     #if os(iOS)
                     .fullScreenCover(isPresented: $showOnboarding) {
-                        OnboardingView(userKey: session.account.userKey) {
-                            showOnboarding = false
+                        // The sidebar layout gets its own tour: the phone's
+                        // mocks show a tab bar it doesn't have.
+                        Group {
+                            if usesWideLayout {
+                                WideOnboardingView(userKey: session.account.userKey) {
+                                    showOnboarding = false
+                                }
+                            } else {
+                                OnboardingView(userKey: session.account.userKey) {
+                                    showOnboarding = false
+                                }
+                            }
                         }
                         // Tune Your Taste (the last step) reads the session.
                         .dromeSession(session)
                         .environmentObject(env)
                     }
+                    #elseif os(macOS)
+                    .sheet(isPresented: $showOnboarding) {
+                        WideOnboardingView(userKey: session.account.userKey) {
+                            showOnboarding = false
+                        }
+                        .dromeSession(session)
+                        .environmentObject(env)
+                        .frame(minWidth: 860, idealWidth: 960, minHeight: 560, idealHeight: 620)
+                        .interactiveDismissDisabled()
+                    }
+                    #endif
+                    #if os(iOS) || os(macOS)
                     .onAppear { evaluateOnboarding(for: session) }
                     .onChange(of: session.id) { _, _ in
                         evaluateOnboarding(for: session)
@@ -53,7 +77,7 @@ struct RootView: View {
         .environment(\.dromeAccent, accentStore.color)
         .dromeScreen()
         .task { SharePlayRuntime.shared.startListening() }
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .dromeReplayOnboarding)) { _ in
             guard let session = env.session else { return }
             OnboardingPreference.reset(userKey: session.account.userKey)
@@ -76,7 +100,7 @@ struct RootView: View {
         #endif
     }
 
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     private func evaluateOnboarding(for session: AppSession) {
         // Force the tour for UI tests regardless of build config, saved
         // account, or per-account completion flag.

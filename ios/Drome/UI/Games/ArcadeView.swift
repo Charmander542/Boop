@@ -180,7 +180,13 @@ struct ArcadeView: View {
                     Spacer()
                     Button {
                         let grid = result.steps.map(StepGlyph.emoji).joined()
-                        GameShare.present(text: "Boop Snippet · Daily #\(today)\n\(result.total.formatted()) pts \(grid)", url: nil)
+                        let text = "Boop Snippet · Daily #\(today)\n\(result.total.formatted()) pts \(grid)"
+                        if let challenge = result.challenge,
+                           let target = BoopShareTarget.challenge(challenge, accent: palette.snippet, message: text) {
+                            BoopShare.present(target)
+                        } else {
+                            GameShare.present(text: text, url: nil)
+                        }
                     } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
                             .font(.subheadline.weight(.semibold))

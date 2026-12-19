@@ -14,6 +14,7 @@ struct WideNowPlayingView: View {
 
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var session: AppSession
+    @EnvironmentObject private var ratings: RatingsStore
     @Environment(\.dromeAccent) private var accent
     @Binding var panel: Panel
     var close: () -> Void
@@ -103,6 +104,11 @@ struct WideNowPlayingView: View {
                         .foregroundStyle(DromeTheme.muted.opacity(0.8))
                         .lineLimit(1)
                 }
+                StarRatingControl(rating: ratings.rating(for: song), size: 20) {
+                    ratings.setRating($0, for: song)
+                }
+                .padding(.top, 6)
+                .help("Rate this song")
             }
             .frame(maxWidth: edge + 40)
         }
@@ -118,6 +124,16 @@ struct WideNowPlayingView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(maxWidth: 260)
+            // Karaoke (vocals removed) sits beside the picker on Lyrics, as
+            // on the phone; it was missing here, so iPad and Mac had no way
+            // to start it.
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                if panel == .lyrics {
+                    SingAlongToggle(controller: session.singAlong)
+                        .help("Karaoke: play this song with the vocals removed")
+                }
+            }
 
             Group {
                 switch panel {
@@ -125,8 +141,14 @@ struct WideNowPlayingView: View {
                     LyricsView(song: song)
                         .environment(\.lyricsVisible, true)
                         .id(song.id)
+                        .overlay(alignment: .top) {
+                            VStack(spacing: 6) {
+                                SingAlongStatusBanner(controller: session.singAlong)
+                                SingAlongVocalControl(controller: session.singAlong)
+                            }
+                        }
                 case .queue:
-                    QueueView(embedded: true)
+                    QueueView(embedded: true, transparent: true)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

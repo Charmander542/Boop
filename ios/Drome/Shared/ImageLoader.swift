@@ -567,7 +567,11 @@ final class ImageLoader: @unchecked Sendable {
         guard let id = request.coverID else { return nil }
         let started = CFAbsoluteTimeGetCurrent()
         let exactName = Self.diskName(server: request.namespace, id: id, size: request.size ?? 0)
-        if let data = readDisk(exactName) {
+        if let data = readDisk(exactName),
+           Self.isArtistPlaceholder(data: data, coverID: id, url: nil, mimeType: nil) {
+            // Saved by an older build before placeholders were recognised.
+            removeDiskFile(exactName)
+        } else if let data = readDisk(exactName) {
             if let image = Self.downsampledImage(data: data, maxPixel: request.maxPixel) {
                 store(image, for: request)
                 stats.note(.disk, decodeMs: (CFAbsoluteTimeGetCurrent() - started) * 1000)
@@ -647,6 +651,13 @@ final class ImageLoader: @unchecked Sendable {
             }
             let networkMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            if Self.isArtistPlaceholder(data: data, coverID: request.coverID, url: target,
+                                        mimeType: response.mimeType) {
+                // Not saved, so the real photo shows once the server has one,
+                // and callers can look for a photo elsewhere meanwhile.
+                stats.noteBadResponse("artist placeholder for \(request.coverID ?? target.lastPathComponent)")
+                return nil
+            }
             let decodeStart = CFAbsoluteTimeGetCurrent()
             let image = (200..<300).contains(status)
                 ? Self.downsampledImage(data: data, maxPixel: request.maxPixel)
@@ -772,6 +783,21 @@ final class ImageLoader: @unchecked Sendable {
     /// body, an XML/JSON error, a 404), not something in the way: a 5xx or
     /// 429 can pass, and an HTML page or a redirect to another host is a
     /// login proxy or captive portal answering for every cover.
+    /// Navidrome's stand-in for an artist with no picture: a tiny grey WebP
+    /// (about 500 bytes) served for `ar-…` cover art and artist image links.
+    /// Real photos are tens of kilobytes.
+    static func isArtistPlaceholder(data: Data, coverID: String?, url: URL?, mimeType: String?) -> Bool {
+        guard data.count < 1500 else { return false }
+        let isArtist = coverID?.hasPrefix("ar-") == true
+            || url?.path.contains("/share/img/") == true
+        guard isArtist else { return false }
+        if let mimeType { return mimeType.lowercased().contains("webp") }
+        // From disk: no MIME type, so check the WebP signature ("RIFF....WEBP").
+        return data.count >= 12
+            && data.prefix(4) == Data("RIFF".utf8)
+            && data.subdata(in: 8..<12) == Data("WEBP".utf8)
+    }
+
     private static func meansNoCover(response: URLResponse, status: Int, requested: URL) -> Bool {
         guard (200..<300).contains(status) || status == 404 || status == 410 else { return false }
         if let answered = response.url?.host?.lowercased(),

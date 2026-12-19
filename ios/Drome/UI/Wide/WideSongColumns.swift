@@ -23,14 +23,24 @@ enum WideSongColumns: Int, Comparable {
 
     static let artistWidth: CGFloat = 190
     static let albumWidth: CGFloat = 200
-    static let ratingWidth: CGFloat = 82
+    /// Five stars, each with a target big enough to hit: a finger on the
+    /// iPad, a pointer on the Mac.
+    static let starSize: CGFloat = {
+        #if os(macOS)
+        return 14
+        #else
+        return 17
+        #endif
+    }()
+    static let starTarget = CGSize(width: starSize + 8, height: 36)
+    static let ratingWidth: CGFloat = starTarget.width * 5
     static let timeWidth: CGFloat = 46
     /// The row's "…" button.
     static let moreWidth: CGFloat = 46
 
     static func fitting(width: CGFloat, showsAlbum: Bool) -> WideSongColumns {
-        if showsAlbum, width >= 1020 { return .full }
-        if width >= 780 { return .artist }
+        if showsAlbum, width >= 1060 { return .full }
+        if width >= 820 { return .artist }
         return .compact
     }
 }
@@ -118,16 +128,17 @@ struct WideRowStars: View {
     }
 
     var body: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             ForEach(1...5, id: \.self) { star in
                 Button {
                     onRate(star == clamped ? 0 : star)
                 } label: {
                     Image(systemName: star <= clamped ? "star.fill" : "star")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: WideSongColumns.starSize, weight: .semibold))
                         .foregroundStyle(star <= clamped ? RatingStyle.color(for: clamped) : DromeTheme.muted)
                         .opacity(star <= clamped || hovering ? 1 : restingOpacity)
-                        .frame(width: 15, height: 28)
+                        .frame(width: WideSongColumns.starTarget.width,
+                               height: WideSongColumns.starTarget.height)
                         .contentShape(Rectangle())
                 }
                 // Borderless so the List doesn't take the tap for the row.

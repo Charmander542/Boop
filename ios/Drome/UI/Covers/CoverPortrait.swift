@@ -317,6 +317,29 @@ enum ArtistPhotos {
         gate.withLock { $0 = max(0, $0 - 1) }
     }
 
+    /// The Deezer photo address for an artist, when Deezer has one.
+    static func pictureURL(for name: String) async -> URL? {
+        let folded = name.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !folded.isEmpty, !unknown.withLock({ $0.contains(folded) }) else { return nil }
+        await acquire()
+        defer { release() }
+        switch await lookup(name) {
+        case .found(let url): return url
+        case .none:
+            unknown.withLock { _ = $0.insert(folded) }
+            return nil
+        case .failed: return nil
+        }
+    }
+
+    static func looseName(_ raw: String) -> String {
+        var s = raw.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
+                            locale: Locale(identifier: "en_US_POSIX"))
+        s = s.replacingOccurrences(of: "&", with: " and ")
+        if s.hasPrefix("the ") { s.removeFirst(4) }
+        return String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
     private static func lookup(_ name: String) async -> Lookup {
         var components = URLComponents(string: "https://api.deezer.com/search/artist")
         components?.queryItems = [
@@ -330,11 +353,14 @@ enum ArtistPhotos {
                   let hits = try JSONDecoder().decode(Search.self, from: data).data else {
                 return .failed
             }
-            let folded = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let match = hits.first { hit in
-                hit.name.caseInsensitiveCompare(folded) == .orderedSame
-                    && hit.picture_xl.map { !$0.contains("/artist//") && !$0.contains(silhouette) } == true
+            let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let usable = hits.filter { hit in
+                hit.picture_xl.map { !$0.contains("/artist//") && !$0.contains(silhouette) } == true
             }
+            // Exact name first, then the same name with accents, "The" and
+            // punctuation set aside ("JAŸ-Z" → JAY-Z, "Gabriel Fauré").
+            let match = usable.first { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
+                ?? usable.first { looseName($0.name) == looseName(wanted) && !looseName(wanted).isEmpty }
             guard let picture = match?.picture_xl, let pictureURL = URL(string: picture) else {
                 return .none
             }

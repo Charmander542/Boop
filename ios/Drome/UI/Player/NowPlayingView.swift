@@ -2418,7 +2418,9 @@ struct NowPlayingMoreSheet: View {
 // MARK: - Karaoke (sing-along) controls
 
 /// Mic toggle beside the Song/Lyrics picker. Lit while karaoke is on.
-private struct SingAlongToggle: View {
+/// Karaoke on / off (vocals removed), with a ring while they're being
+/// removed. Also on the iPad / Mac Now Playing.
+struct SingAlongToggle: View {
     @ObservedObject var controller: SingAlongController
 
     var body: some View {
@@ -2475,7 +2477,7 @@ private struct SpinningArc: View {
 }
 
 /// "Removing vocals… 42%" / failure note over the top of the lyrics.
-private struct SingAlongStatusBanner: View {
+struct SingAlongStatusBanner: View {
     @ObservedObject var controller: SingAlongController
 
     var body: some View {
@@ -2513,7 +2515,7 @@ private struct SingAlongStatusBanner: View {
 
 /// "Vocals" stops (No vocals · 20% · 45% · Original) while karaoke is on.
 /// Applies on release, not per drag tick — each stop is a source swap.
-private struct SingAlongVocalControl: View {
+struct SingAlongVocalControl: View {
     @ObservedObject var controller: SingAlongController
     @State private var dragIndex: Double?
 

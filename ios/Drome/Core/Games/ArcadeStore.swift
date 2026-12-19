@@ -14,6 +14,9 @@ final class ArcadeStore: ObservableObject {
         /// Reveal step per round, -1 for a miss (drives the share grid).
         var steps: [Int]
         var date: Date
+        /// The same clips as a challenge, so sharing the result sends a link
+        /// friends can play (older saved results have none).
+        var challenge: GameChallenge? = nil
     }
 
     struct Stats: Codable, Equatable, Sendable {
@@ -153,7 +156,7 @@ final class ArcadeStore: ObservableObject {
 
     /// Returns the XP earned.
     @discardableResult
-    func recordSnippet(points: [Int], steps: [Int], daily: Int?) -> Int {
+    func recordSnippet(points: [Int], steps: [Int], daily: Int?, challenge: GameChallenge? = nil) -> Int {
         let total = points.reduce(0, +)
         let earned = max(10, total / 10)
         stats.xp += earned
@@ -170,7 +173,8 @@ final class ArcadeStore: ObservableObject {
             }
             stats.bestDailyStreak = max(stats.bestDailyStreak, stats.dailyStreak)
             stats.lastDaily = daily
-            stats.dailies.insert(DailyResult(number: daily, total: total, steps: steps, date: Date()), at: 0)
+            stats.dailies.insert(DailyResult(number: daily, total: total, steps: steps, date: Date(),
+                                             challenge: challenge), at: 0)
             stats.dailies = Array(stats.dailies.prefix(60))
         }
         save()

@@ -413,7 +413,8 @@ final class SnippetGameModel: ObservableObject {
         let store = ArcadeStore.shared
         switch mode {
         case .daily(let number):
-            xpEarned = store.recordSnippet(points: points, steps: steps, daily: number)
+            xpEarned = store.recordSnippet(points: points, steps: steps, daily: number,
+                                           challenge: makeChallenge())
         case .quick:
             xpEarned = store.recordSnippet(points: points, steps: steps, daily: nil)
         case .challenge(let item):
@@ -1132,7 +1133,14 @@ struct SnippetResultsView: View {
                 }
                 if model.isDaily {
                     ArcadeButton(title: "Share result", symbol: "square.and.arrow.up", tint: accent, filled: false) {
-                        GameShare.present(text: model.resultText, url: nil)
+                        // A link to the same clips, with a "Take the challenge"
+                        // button that opens Boop, not just the emoji grid.
+                        if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent,
+                                                                  message: model.resultText) {
+                            BoopShare.present(target)
+                        } else {
+                            GameShare.present(text: model.resultText, url: nil)
+                        }
                     }
                 }
             }

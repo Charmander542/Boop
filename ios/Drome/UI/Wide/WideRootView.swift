@@ -78,7 +78,11 @@ struct WideRootView: View {
             .overlay { fullPlayerOverlay }
             .animation(.smooth(duration: 0.3), value: queueShown)
             .animation(.easeInOut(duration: 0.28), value: fullPlayer)
-            playerBar
+            HStack(spacing: 0) {
+                sidebarButton
+                playerBar
+            }
+            .background(DromeTheme.elevated.ignoresSafeArea(edges: .bottom))
         }
         .background(DromeTheme.background.ignoresSafeArea())
         .tint(accentStore.color)
@@ -373,6 +377,36 @@ struct WideRootView: View {
                 .transition(.move(edge: .bottom))
         case nil:
             EmptyView()
+        }
+    }
+
+    /// Shows and hides the sidebar from the left end of the player bar, which
+    /// is on screen on every page. The split view's own toggle moves between
+    /// the sidebar and each page's bar, and pages that draw a photo up to
+    /// the top or hide their bar (Home, Settings) could leave it out of reach.
+    private var sidebarButton: some View {
+        let shown = columnVisibility != .detailOnly
+        return Button(action: toggleSidebar) {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(shown ? DromeTheme.muted : accentStore.color)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 8)
+        #if os(iOS)
+        // The Mac's View menu already has Toggle Sidebar on ⌃⌘S.
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        #endif
+        .help(shown ? "Hide Sidebar" : "Show Sidebar")
+        .accessibilityLabel(shown ? "Hide sidebar" : "Show sidebar")
+        .accessibilityIdentifier("boop.bar.sidebar")
+    }
+
+    private func toggleSidebar() {
+        withAnimation(.smooth(duration: 0.3)) {
+            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
         }
     }
 

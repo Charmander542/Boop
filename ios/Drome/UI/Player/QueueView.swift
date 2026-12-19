@@ -13,6 +13,14 @@ struct QueueView: View {
     var paneTitle: String? = nil
     /// Hides the pane: an × at the end of the embedded header.
     var closePane: (() -> Void)? = nil
+    /// Over Now Playing's artwork wash: no black backdrop, so the colour shows
+    /// through as it does behind the lyrics.
+    var transparent = false
+
+    /// The list and header backdrop.
+    private var backdrop: Color { transparent ? .clear : DromeTheme.background }
+    /// Rows that stand out from the queue (now playing, the Jam banner).
+    private var raisedRow: Color { transparent ? Color.white.opacity(0.08) : DromeTheme.elevated }
 
     @EnvironmentObject private var player: PlayerEngine
     @Environment(\.dismiss) private var dismiss
@@ -90,7 +98,7 @@ struct QueueView: View {
         .foregroundStyle(DromeTheme.muted)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(DromeTheme.background)
+        .background(backdrop)
     }
 
     private func openJam() {
@@ -192,7 +200,7 @@ struct QueueView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("drome.shareplay.queue-banner")
-                    .listRowBackground(DromeTheme.elevated)
+                    .listRowBackground(raisedRow)
                 }
             }
 
@@ -207,7 +215,7 @@ struct QueueView: View {
                                 .accessibilityIdentifier("drome.shareplay.added-by.now")
                         }
                     }
-                    .listRowBackground(DromeTheme.elevated)
+                    .listRowBackground(raisedRow)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
             }
@@ -240,7 +248,7 @@ struct QueueView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(DromeTheme.background)
+        .background(backdrop)
         .scrollDisabled(drag != nil)
     }
 
@@ -300,7 +308,7 @@ struct QueueView: View {
                 .accessibilityAddTraits(.isButton)
         }
         .opacity(drag?.id == item.id ? 0.72 : 1)
-        .listRowBackground(DromeTheme.background)
+        .listRowBackground(backdrop)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 4))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {

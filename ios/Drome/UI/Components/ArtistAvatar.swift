@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Resolves and caches Spotify artist photos for list/detail UIs.
+/// Resolves and caches artist photos for list/detail UIs: the companion's
+/// Spotify lookup when there is one, then Deezer.
 @MainActor
 final class ArtistImageStore: ObservableObject {
     private let database: AppDatabase
@@ -59,34 +60,38 @@ final class ArtistImageStore: ObservableObject {
             return diskURL
         }
 
-        guard let wishlist, !name.isEmpty else { return nil }
+        guard !name.isEmpty else { return nil }
 
         if let existing = inflight[artistId] {
             return await existing.value
         }
         let task = Task<URL?, Never> { [weak self] in
             guard let self else { return nil }
-            do {
-                let raw = try await wishlist.artistImageURL(name: name)
-                guard let url = URL(string: raw) else {
-                    self.misses.insert(artistId)
-                    return nil
-                }
-                let key = self.serverKey
-                let db = self.database
-                Task.detached(priority: .utility) {
-                    try? db.storeArtistImage(
-                        serverKey: key, artistId: artistId, artistName: name, imageURL: raw)
-                }
-                // First write wins — never overwrite a URL already painted.
-                if self.memory[artistId] == nil {
-                    self.memory[artistId] = url
-                }
-                return self.memory[artistId]
-            } catch {
+            var found: String?
+            if let wishlist, let raw = try? await wishlist.artistImageURL(name: name), URL(string: raw) != nil {
+                found = raw
+            }
+            #if !os(tvOS)
+            // ArtistPhotos lives with the cover templates, which the TV app leaves out.
+            if found == nil, let deezer = await ArtistPhotos.pictureURL(for: name) {
+                found = deezer.absoluteString
+            }
+            #endif
+            guard let raw = found, let url = URL(string: raw) else {
                 self.misses.insert(artistId)
                 return nil
             }
+            let key = self.serverKey
+            let db = self.database
+            Task.detached(priority: .utility) {
+                try? db.storeArtistImage(
+                    serverKey: key, artistId: artistId, artistName: name, imageURL: raw)
+            }
+            // First write wins — never overwrite a URL already painted.
+            if self.memory[artistId] == nil {
+                self.memory[artistId] = url
+            }
+            return self.memory[artistId]
         }
         inflight[artistId] = task
         let url = await task.value
@@ -134,7 +139,8 @@ struct ArtistAvatar: View {
         }
 
         // 2) Navidrome cover — paint and lock. Warm Spotify for *next* visit only.
-        if let cover = coverURL {
+        //    Navidrome's grey placeholder loads as nil, so it falls through.
+        if let cover = coverURL, await ImageLoader.shared.image(for: cover) != nil {
             paint(cover)
             if allowsSpotifyLookup {
                 Task {
@@ -145,10 +151,9 @@ struct ArtistAvatar: View {
             return
         }
 
-        // 3) No cover at all — Spotify is the only option.
-        guard allowsSpotifyLookup else { return }
+        // 3) No picture on the server: the companion (where allowed), then Deezer.
         if let portrait = await session.artistImages.resolve(
-            artistId: artistId, name: name, wishlist: session.wishlist)
+            artistId: artistId, name: name, wishlist: allowsSpotifyLookup ? session.wishlist : nil)
         {
             paint(portrait)
         }

@@ -272,7 +272,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.borderless)
 
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             Button {
                 OnboardingPresenter.replay()
                 dismiss()

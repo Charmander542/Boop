@@ -10,13 +10,14 @@ import AppKit
 struct StarRatingControl: View {
     let rating: Int
     var size: CGFloat = 18
+    var spacing: CGFloat = 6
     var onRate: ((Int) -> Void)?
 
     private var clamped: Int { min(5, max(0, rating)) }
     private var tint: Color { RatingStyle.color(for: max(clamped, 1)) }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: spacing) {
             ForEach(1...5, id: \.self) { star in
                 Button {
                     let next = clamped == star ? 0 : star
