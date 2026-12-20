@@ -16,6 +16,8 @@ struct ArtistDetailView: View {
     @State private var relatedArtists: [Artist] = []
     @State private var biography: String?
     @State private var heroImageURL: URL?
+    /// The bar turns solid once the hero photo has scrolled away.
+    @State private var barSolid = false
     @State private var showFullBio = false
     @State private var mixBusy = false
     @State private var error: String?
@@ -79,10 +81,10 @@ struct ArtistDetailView: View {
         // button when pushing discography / related artists.
         .navigationTitle(artist?.name ?? placeholderName)
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
         // Undo Search's opaque nav chrome so the hero bleeds under the status bar
-        // (otherwise a black strip sits above the art).
-        .background(ArtistHeroNavChrome())
+        // (otherwise a black strip sits above the art); solid once scrolled,
+        // like the other detail pages, so rows don't show through.
+        .background(ArtistHeroNavChrome(solid: barSolid))
         .task { await load() }
     }
 
@@ -168,6 +170,13 @@ struct ArtistDetailView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         // Let the hero draw under the Dynamic Island / status bar.
         .ignoresSafeArea(edges: .top)
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            // Most of the hero photo has gone under the bar.
+            geo.contentOffset.y + geo.contentInsets.top > 240
+        } action: { _, solid in
+            guard barSolid != solid else { return }
+            barSolid = solid
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 // Suppress the centered nav title over the hero art.
@@ -906,10 +915,13 @@ private struct ArtistSongsListView: View {
 #if os(macOS)
 /// The Mac toolbar needs no clearing for the hero.
 private struct ArtistHeroNavChrome: View {
+    var solid = false
     var body: some View { Color.clear.allowsHitTesting(false) }
 }
 #else
 private struct ArtistHeroNavChrome: UIViewRepresentable {
+    var solid = false
+
     func makeUIView(context: Context) -> UIView {
         let view = UIView(frame: .zero)
         view.isUserInteractionEnabled = false
@@ -918,13 +930,14 @@ private struct ArtistHeroNavChrome: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        let solid = solid
         DispatchQueue.main.async {
-            Self.apply(from: uiView)
+            Self.apply(from: uiView, solid: solid)
         }
     }
 
     @discardableResult
-    private static func apply(from seed: UIView) -> Bool {
+    private static func apply(from seed: UIView, solid: Bool) -> Bool {
         var responder: UIView? = seed
         var host: UIViewController?
         while let current = responder {
@@ -946,8 +959,10 @@ private struct ArtistHeroNavChrome: UIViewRepresentable {
         edge.titleTextAttributes = title
 
         let ax = host.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-        if ax {
-            // Large text scrolls under the back button unless the bar is solid.
+        if ax || solid {
+            // Large text scrolls under the back button unless the bar is
+            // solid, and once the hero has scrolled away rows would show
+            // through a clear bar.
             let bar = UINavigationBarAppearance()
             bar.configureWithOpaqueBackground()
             bar.backgroundColor = UIColor(DromeTheme.background)

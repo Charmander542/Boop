@@ -40,8 +40,6 @@ struct DailyMixDetailView: View {
         }
         .navigationTitle(display?.title ?? title ?? "Daily Mix")
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .task { await loadIfNeeded() }
         .task(id: display?.id) {
             guard isNewPicks, let songs = display?.songs else { return }
@@ -136,7 +134,16 @@ struct DailyMixDetailView: View {
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .background(mixCanvas(for: mix))
+        .dromeTintedNavigationBar(tint: mixBarTint(for: mix))
         .accessibilityIdentifier("drome.dailymix.screen")
+    }
+
+    /// The bar's colour: the cover's when it's known, else the mix's seed.
+    private func mixBarTint(for mix: DailyMix) -> UIColor {
+        let spec = MixCoverSpec(mix, artworkURL: { session.artworkURL(id: $0, size: 300) })
+        let coverId = mix.coverArtIds.first
+            ?? mix.songs.first.flatMap({ $0.coverArt ?? $0.albumId })
+        return MixCanvas.immediateTint(spec: spec, coverKey: coverId)
     }
 
     private func mixCanvas(for mix: DailyMix) -> some View {
@@ -383,7 +390,9 @@ private struct MixCanvas: View {
     @State private var tint: UIColor?
 
     /// Seed colour, or anything already known without waiting.
-    private var immediateTint: UIColor {
+    private var immediateTint: UIColor { Self.immediateTint(spec: spec, coverKey: coverKey) }
+
+    static func immediateTint(spec: MixCoverSpec, coverKey: String?) -> UIColor {
         if let art = MixCoverArt.cached(spec) { return PageTint.tone(spec.accent(art)) }
         if case .mix = spec.template, let coverKey, let hit = PageTint.cached(for: coverKey) {
             return hit

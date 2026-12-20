@@ -171,7 +171,6 @@ struct PlaylistDetailView: View {
                          ? "Your Library"
                          : "")
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {
             isBulkOOR = PlaylistOrderStore.isBulkOOR(playlistID, userKey: session.account.userKey)
@@ -450,6 +449,12 @@ struct PlaylistDetailView: View {
                     size: 800),
                 cacheKey: playlist.coverArt ?? playlist.id)
         )
+        .dromeTintedNavigationBar(
+            coverURL: session.artworkURL(
+                id: PlaylistCoverStore.serverCoverID(
+                    coverArt: playlist.coverArt, playlistID: playlist.id),
+                size: 800),
+            cacheKey: playlist.coverArt ?? playlist.id)
         .onScrollGeometryChange(for: Bool.self) { geo in
             // Reveal after the large title under the 200pt cover scrolls away.
             geo.contentOffset.y > geo.contentInsets.top + 220

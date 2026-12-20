@@ -24,9 +24,6 @@ struct GenreDetailView: View {
     @State private var visibleSongCount = ProgressiveSongReveal.initial
     /// Nav title appears once the banner title has scrolled under the bar.
     @State private var showNavTitle = false
-    /// The bar turns solid once the list starts sliding under it.
-    @State private var barSolid = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var canPlay: Bool { !songs.isEmpty && !isLoading }
 
@@ -50,13 +47,6 @@ struct GenreDetailView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        // Solid in the genre's colour once scrolled, so rows don't show
-        // through the bar; clear at rest, where the banner's wash already
-        // fills it with the same colour.
-        .toolbarBackground(barFill, for: .navigationBar)
-        .toolbarBackground(barSolid || typeSize.isAccessibilitySize ? .visible : .hidden,
-                           for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(genre.displayName)
@@ -154,12 +144,7 @@ struct GenreDetailView: View {
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .background(pageCanvas)
-        .onScrollGeometryChange(for: Bool.self) { geo in
-            geo.contentOffset.y + geo.contentInsets.top > 8
-        } action: { _, solid in
-            guard barSolid != solid else { return }
-            withAnimation(.easeInOut(duration: 0.18)) { barSolid = solid }
-        }
+        .dromeTintedNavigationBar(tint: PageTint.tone(UIColor(cardWash)))
         .onScrollGeometryChange(for: Bool.self) { geo in
             geo.contentOffset.y > geo.contentInsets.top + 160
         } action: { _, shouldShow in
@@ -193,15 +178,6 @@ struct GenreDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
-    }
-
-    /// The bar's fill: the banner wash's top colour, deepening a little
-    /// toward its bottom edge.
-    private var barFill: LinearGradient {
-        let tone = Color(uiColor: PageTint.tone(UIColor(cardWash)))
-        return LinearGradient(
-            colors: [tone, tone.mix(with: DromeTheme.background, by: 0.25)],
-            startPoint: .top, endPoint: .bottom)
     }
 
     private func sectionLabel(_ title: String) -> some View {

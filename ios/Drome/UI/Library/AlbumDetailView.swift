@@ -60,7 +60,6 @@ struct AlbumDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
         .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationDestination(item: $artistDestination) { dest in
             ArtistDetailView(artistID: dest.id, placeholderName: dest.name)
@@ -323,6 +322,9 @@ struct AlbumDetailView: View {
                 coverURL: session.artworkURL(id: album.coverArt ?? album.id, size: 800),
                 cacheKey: album.coverArt ?? album.id)
         )
+        .dromeTintedNavigationBar(
+            coverURL: session.artworkURL(id: album.coverArt ?? album.id, size: 800),
+            cacheKey: album.coverArt ?? album.id)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 // Aura QueueAllMenu + useful album actions; chrome stays Drome.

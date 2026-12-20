@@ -111,6 +111,7 @@ struct DownloadsView: View {
             dynamicTypeSize.isAccessibilitySize ? miniPlayerClearance : 0,
             for: .scrollContent)
         .background(DromeTheme.background)
+        .dromeTintedNavigationBar()
         .searchable(
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
@@ -118,8 +119,6 @@ struct DownloadsView: View {
         .autocorrectionDisabled()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             if canEdit {
                 ToolbarItem(placement: .topBarTrailing) {

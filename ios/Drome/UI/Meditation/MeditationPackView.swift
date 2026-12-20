@@ -55,6 +55,7 @@ struct MeditationPackView: View {
         }
         .scrollIndicators(.hidden)
         .background(TintedCanvas(tint: tint))
+        .dromeTintedNavigationBar(tint: tint)
         .onScrollGeometryChange(for: Bool.self) { geo in
             // Reveal once the title under the 220pt cover scrolls away.
             geo.contentOffset.y > geo.contentInsets.top + 280
@@ -65,8 +66,6 @@ struct MeditationPackView: View {
         .modifier(TopEdgeHiddenUntil(visible: showNavTitle))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .dromeDetailNavigationBackdrop()
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(pack.title)
