@@ -339,7 +339,12 @@ struct WideRootView: View {
                 page(for: section)
                     .macPageTitle(connectivity.isOnline ? section.macPageTitle : nil)
             }
-            .id(section)
+            // Clicking the row you're on goes back to its main page, as
+            // re-tapping a tab does on the phone. Inside a split view's
+            // detail column the stack's own pop didn't drop pages opened
+            // from the list (a playlist, an artist, a show), so a fresh
+            // stack per click does it.
+            .id(DetailIdentity(section: section, generation: popTrigger))
         }
     }
 
@@ -602,6 +607,13 @@ private struct MacToolbarVisibility: NSViewRepresentable {
 /// Jam (SharePlay) and Connect messages, and Jam reactions, over the whole
 /// window. On the phone only Now Playing shows them, which the sidebar
 /// layout doesn't use.
+/// Which page stack the detail column shows: the row, and how many times
+/// it has been clicked while open.
+private struct DetailIdentity: Hashable {
+    let section: WideSection
+    let generation: Int
+}
+
 private struct WideNotices: ViewModifier {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var session: AppSession
