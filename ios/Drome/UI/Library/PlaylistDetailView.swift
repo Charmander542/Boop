@@ -50,6 +50,7 @@ struct PlaylistDetailView: View {
     @State private var showDuplicatesConfirm = false
     @State private var statusMessage: String?
     @State private var coverPickerItem: PhotosPickerItem?
+    @State private var showCoverCamera = false
     @State private var isUploadingCover = false
     @State private var coverBump: TimeInterval = 0
     /// Rows painted so far — full `playlist.songs` stays available for Play/Shuffle.
@@ -84,6 +85,7 @@ struct PlaylistDetailView: View {
                 showRename = true
             },
             coverPickerItem: $coverPickerItem,
+            onTakeCoverPhoto: { showCoverCamera = true },
             onToggleEdit: {
                 isEditing.toggle()
                 if isEditing, let playlist {
@@ -209,6 +211,16 @@ struct PlaylistDetailView: View {
             guard let item else { return }
             Task { await uploadCover(from: item) }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showCoverCamera) {
+            CameraCapture { image in
+                showCoverCamera = false
+                guard let data = image?.jpegData(compressionQuality: 0.9) else { return }
+                Task { await uploadCover(data: data) }
+            }
+            .ignoresSafeArea()
+        }
+        #endif
         .confirmationDialog(
             "Mark All Out of Rotation?",
             isPresented: $showBulkOORConfirm,
@@ -771,14 +783,20 @@ struct PlaylistDetailView: View {
     private func uploadCover(from item: PhotosPickerItem) async {
         coverPickerItem = nil
         guard !isSystem else { return }
+        guard let transfer = try? await item.loadTransferable(type: PlaylistCoverTransfer.self) else {
+            flash("Couldn't read that photo")
+            return
+        }
+        await uploadCover(data: transfer.data)
+    }
+
+    /// A photo from the library or one just taken with the camera.
+    private func uploadCover(data: Data) async {
+        guard !isSystem else { return }
         isUploadingCover = true
         defer { isUploadingCover = false }
         do {
-            guard let transfer = try await item.loadTransferable(type: PlaylistCoverTransfer.self) else {
-                flash("Couldn't read that photo")
-                return
-            }
-            let compressed = Self.compressCover(transfer.data) ?? transfer.data
+            let compressed = Self.compressCover(data) ?? data
             try await session.client.uploadPlaylistCover(
                 id: playlistID,
                 imageData: compressed,
@@ -1192,14 +1210,29 @@ struct PlaylistAddSongsView: View {
                         Button {
                             Task { await add(song) }
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
+                                // The cover tells two songs with the same name
+                                // apart (album take, live, a cover version).
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(DromeTheme.elevated2)
+                                    RemoteImage(url: session.artworkURL(for: song, size: 120))
+                                }
+                                .frame(width: 46, height: 46)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(song.title).foregroundStyle(.white)
-                                    Text(song.artist ?? "")
+                                    Text(song.title)
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text([song.displayArtist, song.album ?? ""]
+                                            .filter { !$0.isEmpty }
+                                            .joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(DromeTheme.muted)
+                                        .lineLimit(1)
                                 }
-                                Spacer()
+                                Spacer(minLength: 8)
                                 Image(systemName: addedIDs.contains(song.id) ? "checkmark.circle.fill" : "plus.circle.fill")
                                     .font(.title2)
                                     .foregroundStyle(addedIDs.contains(song.id) ? DromeTheme.accent : .white)
@@ -1469,6 +1502,8 @@ struct PlaylistMoreSheet: View {
     var onAddSongs: () -> Void
     var onRename: () -> Void
     var coverPickerItem: Binding<PhotosPickerItem?> = .constant(nil)
+    /// Opens the camera for a new cover photo (iPhone / iPad with a camera).
+    var onTakeCoverPhoto: (() -> Void)? = nil
     var onToggleEdit: () -> Void
     var onShare: () -> Void
     var onTogglePublic: () -> Void
@@ -1515,6 +1550,17 @@ struct PlaylistMoreSheet: View {
                             Label("Change Cover Art", systemImage: "photo")
                         }
                         .listRowBackground(DromeTheme.elevated)
+
+                        #if os(iOS)
+                        if let onTakeCoverPhoto, CameraCapture.isAvailable {
+                            Button {
+                                dismissThen(onTakeCoverPhoto)
+                            } label: {
+                                Label("Take Photo for Cover", systemImage: "camera")
+                            }
+                            .listRowBackground(DromeTheme.elevated)
+                        }
+                        #endif
 
                         Button {
                             dismissThen(onToggleEdit)
