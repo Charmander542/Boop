@@ -94,7 +94,7 @@ struct ConnectDevicePicker: View {
                 Text("Open Boop on another phone or Apple TV with the same login and companion server.")
             }
 
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             Section {
                 ZStack(alignment: .leading) {
                     HStack(spacing: 14) {
@@ -127,7 +127,7 @@ struct ConnectDevicePicker: View {
             } header: {
                 Text("Audio output")
             } footer: {
-                Text("Routes this phone’s audio like Spotify’s AirPlay picker.")
+                Text("Sends Boop’s audio to AirPlay speakers, TVs and headphones.")
             }
             #endif
         }
@@ -150,6 +150,16 @@ struct ConnectDevicePicker: View {
         .modifier(ConnectNavChrome(embedded: embedded))
         #else
         .navigationTitle("Connect")
+        #if os(macOS)
+        .toolbar {
+            if !embedded {
+                ToolbarItem(placement: .cancellationAction) {
+                    DromeSheetCloseButton { dismiss() }
+                        .disabled(connect.isBusy)
+                }
+            }
+        }
+        #endif
         #endif
         .interactiveDismissDisabled(connect.isBusy)
         .tint(.white)

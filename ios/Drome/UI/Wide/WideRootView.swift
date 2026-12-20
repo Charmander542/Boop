@@ -91,12 +91,17 @@ struct WideRootView: View {
         .environment(\.isWideLayout, true)
         .modifier(WideKeyboardShortcuts(select: select, toggleQueue: toggleQueue,
                                          openNowPlaying: openNowPlaying))
+        .modifier(WideNotices())
         .sheet(isPresented: $showRadioNowPlaying) {
             RadioNowPlayingView()
+                .overlay(alignment: .topLeading) {
+                    // On the Mac, Stop was the only way out and it stops the station.
+                    WideCloseButton(label: "Close radio player") { showRadioNowPlaying = false }
+                }
         }
         .sheet(isPresented: $identify.isPresented) {
             IdentifySongView { song in
-                router.openLibraryDestination(.album(SongNavigation.AlbumRoute(song: song)))
+                openDestination(.album(SongNavigation.AlbumRoute(song: song)))
             }
         }
         .onAppear {
@@ -194,6 +199,19 @@ struct WideRootView: View {
     private func openPendingLibraryDestination() {
         fullPlayer = nil
         if let destination = LibraryRouteBridge.consume() {
+            openDestination(destination)
+        }
+    }
+
+    /// Settings has no song stack to push an album or artist onto, so land
+    /// on Home first and hand it over once that stack is on screen.
+    private func openDestination(_ destination: LibraryDestination) {
+        guard section == .settings else {
+            router.openLibraryDestination(destination)
+            return
+        }
+        storedSection = WideSection.home.rawValue
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             router.openLibraryDestination(destination)
         }
     }
@@ -367,6 +385,9 @@ struct WideRootView: View {
         case .podcast:
             PodcastNowPlayingView { fullPlayer = nil }
                 .environmentObject(podcastPlayer.clock)
+                .overlay(alignment: .topLeading) {
+                    WideCloseButton(label: "Close podcast player") { fullPlayer = nil }
+                }
                 .transition(.move(edge: .bottom))
         case .audiobook:
             AudiobookNowPlayingView { fullPlayer = nil }
@@ -487,9 +508,11 @@ private struct WideKeyboardShortcuts: ViewModifier {
                     .keyboardShortcut("u", modifiers: [.command, .option])
                 Button("Now Playing") { openNowPlaying() }
                     .keyboardShortcut("l", modifiers: .command)
-                Button("Next") { player.next() }
+                // Next / previous for music; skip ahead / back for a
+                // podcast, book or meditation.
+                Button("Next") { ActivePlayback.forward() }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
-                Button("Previous") { player.previous() }
+                Button("Previous") { ActivePlayback.back() }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
                 #endif
             }
@@ -575,3 +598,54 @@ private struct MacToolbarVisibility: NSViewRepresentable {
     }
 }
 #endif
+
+/// Jam (SharePlay) and Connect messages, and Jam reactions, over the whole
+/// window. On the phone only Now Playing shows them, which the sidebar
+/// layout doesn't use.
+private struct WideNotices: ViewModifier {
+    @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var session: AppSession
+    @State private var message: String?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                VStack(spacing: 8) {
+                    JamReactionBurst()
+                    if let message {
+                        Text(message)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(DromeTheme.ink)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .frame(maxWidth: 520)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                }
+                .padding(.top, 16)
+                .allowsHitTesting(false)
+            }
+            .animation(.easeInOut(duration: 0.2), value: message)
+            .onChange(of: player.sharePlayNotice) { _, text in
+                guard let text, !text.isEmpty else { return }
+                show(text)
+                player.sharePlayNotice = nil
+            }
+            .onChange(of: session.connect?.notice) { _, text in
+                guard let text, !text.isEmpty else { return }
+                show(text)
+                session.connect?.notice = nil
+            }
+    }
+
+    private func show(_ text: String) {
+        message = text
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if message == text { message = nil }
+        }
+    }
+}

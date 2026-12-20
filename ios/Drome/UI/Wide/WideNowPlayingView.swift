@@ -19,6 +19,10 @@ struct WideNowPlayingView: View {
     @Binding var panel: Panel
     var close: () -> Void
 
+    @State private var wishAdding = false
+    @State private var wishAdded: Set<String> = []
+    @State private var wishMessage: String?
+
     var body: some View {
         GeometryReader { geo in
             let sideBySide = geo.size.width >= 820
@@ -61,19 +65,7 @@ struct WideNowPlayingView: View {
     }
 
     private var closeButton: some View {
-        Button(action: close) {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(DromeTheme.ink)
-                .frame(width: 36, height: 36)
-                .background(DromeTheme.elevated2.opacity(0.85), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.cancelAction)
-        .help("Close Now Playing")
-        .accessibilityLabel("Close Now Playing")
-        .padding(.leading, 20)
-        .padding(.top, 18)
+        WideCloseButton(label: "Close Now Playing", action: close)
     }
 
     private func artColumn(_ song: Song, side: CGFloat) -> some View {
@@ -89,28 +81,113 @@ struct WideNowPlayingView: View {
             .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
 
             VStack(spacing: 4) {
-                Text(song.title.isEmpty ? "Unknown Title" : song.title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(DromeTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                Text(song.displayArtist)
-                    .font(.headline)
-                    .foregroundStyle(DromeTheme.muted)
-                    .lineLimit(1)
-                if let album = song.album, !album.isEmpty {
-                    Text(album)
-                        .font(.subheadline)
-                        .foregroundStyle(DromeTheme.muted.opacity(0.8))
+                // Title and album open the album, the artist opens the
+                // artist, as on the phone's Now Playing.
+                Button { openAlbum(song) } label: {
+                    Text(song.title.isEmpty ? "Unknown Title" : song.title)
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(DromeTheme.ink)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+                .buttonStyle(.plain)
+                .disabled(SongNavigation.albumRoute(for: song) == nil)
+                .help("Go to Album")
+                Button { openArtist(song) } label: {
+                    Text(song.displayArtist)
+                        .font(.headline)
+                        .foregroundStyle(DromeTheme.muted)
                         .lineLimit(1)
                 }
-                StarRatingControl(rating: ratings.rating(for: song), size: 20) {
-                    ratings.setRating($0, for: song)
+                .buttonStyle(.plain)
+                .help("Go to Artist")
+                if let album = song.album, !album.isEmpty {
+                    Button { openAlbum(song) } label: {
+                        Text(album)
+                            .font(.subheadline)
+                            .foregroundStyle(DromeTheme.muted.opacity(0.8))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(SongNavigation.albumRoute(for: song) == nil)
+                    .help("Go to Album")
+                }
+                HStack(spacing: 10) {
+                    StarRatingControl(rating: ratings.rating(for: song), size: 20) {
+                        ratings.setRating($0, for: song)
+                    }
+                    .help("Rate this song")
+                    if song.isPreview, session.wishlist != nil {
+                        wishlistButton(song)
+                    }
                 }
                 .padding(.top, 6)
-                .help("Rate this song")
+                if let message = wishMessage {
+                    Text(message)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DromeTheme.muted)
+                        .transition(.opacity)
+                }
             }
             .frame(maxWidth: edge + 40)
+        }
+    }
+
+
+    // MARK: - Album, artist, wishlist
+
+    private func openAlbum(_ song: Song) {
+        guard let route = SongNavigation.albumRoute(for: song) else { return }
+        LibraryRouteBridge.open(.album(route))
+    }
+
+    private func openArtist(_ song: Song) {
+        guard let route = SongNavigation.artistRoutes(for: song).first ?? SongNavigation.artistRoute(for: song)
+        else { return }
+        LibraryRouteBridge.open(.artist(route))
+    }
+
+    /// A thirty-second preview isn't in the library: + wishes for it.
+    private func wishlistButton(_ song: Song) -> some View {
+        let added = wishAdded.contains(song.id)
+        return Button {
+            Task { await addToWishlist(song) }
+        } label: {
+            Group {
+                if wishAdding {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: added ? "checkmark.circle.fill" : "plus.circle")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(added ? accent : DromeTheme.ink)
+                }
+            }
+            .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.plain)
+        .disabled(wishAdding || added || song.wishlistSpotifyURL == nil)
+        .help(added ? "On your wishlist" : "Add to Wishlist")
+        .accessibilityLabel(added ? "Added to Wishlist" : "Add to Wishlist")
+    }
+
+    private func addToWishlist(_ song: Song) async {
+        guard let link = song.wishlistSpotifyURL, let wishlist = session.wishlist else { return }
+        wishAdding = true
+        defer { wishAdding = false }
+        do {
+            _ = try await wishlist.add(spotifyLink: link)
+            wishAdded.insert(song.id)
+            showWishMessage("Added to Wishlist")
+        } catch {
+            showWishMessage(CompanionNetworkError.shortReason(for: error))
+        }
+    }
+
+    private func showWishMessage(_ text: String) {
+        withAnimation { wishMessage = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if wishMessage == text { withAnimation { wishMessage = nil } }
         }
     }
 
@@ -168,5 +245,28 @@ struct WideQueuePanel: View {
             .overlay(alignment: .leading) {
                 Rectangle().fill(DromeTheme.divider).frame(width: 1)
             }
+    }
+}
+
+/// The chevron that closes a full player or player sheet in the sidebar
+/// layout, on Esc too. Phones swipe these away; a window needs a button.
+struct WideCloseButton: View {
+    var label: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(DromeTheme.ink)
+                .frame(width: 36, height: 36)
+                .background(DromeTheme.elevated2.opacity(0.85), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .help(label)
+        .accessibilityLabel(label)
+        .padding(.leading, 20)
+        .padding(.top, 18)
     }
 }

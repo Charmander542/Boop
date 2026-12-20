@@ -51,7 +51,7 @@ struct PodcastShowView: View {
                                         Label("Play", systemImage: "play.fill")
                                     }
                                     PodcastDownloadMenuButtons(episode: episode, show: show)
-                                    #if os(iOS)
+                                    #if os(iOS) || os(macOS)
                                     Button {
                                         if let target = BoopShareTarget.episode(episode, show: show) {
                                             BoopShare.present(target)
@@ -78,7 +78,7 @@ struct PodcastShowView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     if let target = BoopShareTarget.podcast(show) { BoopShare.present(target) }

@@ -15,6 +15,7 @@ struct WidePlayerBar: View {
     @EnvironmentObject private var clock: PlaybackClock
     @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var ratings: RatingsStore
+    @EnvironmentObject private var sleepTimer: SleepTimerController
     @Environment(\.dromeAccent) private var accent
 
     var nowPlayingShown: Bool
@@ -25,6 +26,14 @@ struct WidePlayerBar: View {
 
     /// The scrubber's value while it's being dragged; nil follows the clock.
     @State private var scrubbing: Double?
+    /// The phone player's More sheet (Instant Mix, station steering, album /
+    /// artist, playlist, download, share, Jam, rotation, autoplay), the
+    /// equalizer and the sleep timer, all reachable from the bar.
+    @State private var showMore = false
+    @State private var showAddToPlaylist = false
+    @State private var showEqualizer = false
+    @State private var showSleepTimer = false
+    @State private var showConnect = false
 
     /// Tall enough that the play button and scrubber don't crowd the top edge.
     static let height: CGFloat = 96
@@ -50,13 +59,63 @@ struct WidePlayerBar: View {
             .layoutPriority(2)
             Spacer(minLength: 0)
             trailing
-                .frame(minWidth: 110, idealWidth: 260, maxWidth: 320, alignment: .trailing)
+                .frame(minWidth: 200, idealWidth: 300, maxWidth: 360, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .frame(height: Self.height)
         .background(DromeTheme.elevated.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle().fill(DromeTheme.divider).frame(height: 1)
+        }
+        .sheet(isPresented: $showMore) {
+            if let song = player.current?.song {
+                NowPlayingMoreSheet(song: song, isPresented: $showMore) {
+                    showAddToPlaylist = true
+                }
+                .dromeSession(session)
+                .macSheetSize(width: 420, height: 640)
+            }
+        }
+        .sheet(isPresented: $showAddToPlaylist) {
+            if let song = player.current?.song {
+                NavigationStack {
+                    AddToPlaylistView(song: song)
+                        .dromeSession(session)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                DromeSheetCloseButton { showAddToPlaylist = false }
+                            }
+                        }
+                        .tint(.white)
+                }
+                .preferredColorScheme(.dark)
+                .macSheetSize()
+            }
+        }
+        .sheet(isPresented: $showEqualizer) {
+            NavigationStack {
+                EqualizerSheet(detent: .constant(.large))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            DromeSheetCloseButton { showEqualizer = false }
+                        }
+                    }
+            }
+            .preferredColorScheme(.dark)
+            .macSheetSize(width: 560, height: 680)
+        }
+        .sheet(isPresented: $showConnect) {
+            AudioOutputSheet()
+                .environmentObject(session)
+        }
+        .sheet(isPresented: $showSleepTimer) {
+            SleepTimerSheet(onSet: { _ in }, onCleared: {})
+                .environmentObject(sleepTimer)
+                #if os(macOS)
+                .macSheetSize(width: 440, height: 620)
+                #else
+                .sleepSheetPresentation()
+                #endif
         }
     }
 
@@ -269,19 +328,67 @@ struct WidePlayerBar: View {
     // MARK: - Lyrics, queue, output
 
     private var trailing: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             songPanels
+            playerTools
             // Speakers, headphones and AirPlay: the system's own picker, live
             // with nothing playing too.
-            AirPlayRoutePicker(tintColor: UIColor(DromeTheme.ink), activeTintColor: UIColor(accent))
-                .frame(width: 26, height: 26)
-                .help("AirPlay and audio output")
-                .accessibilityLabel("Audio output")
+            if session.connect != nil {
+                // Boop Connect (play on your other devices) plus AirPlay.
+                Button { showConnect = true } label: {
+                    Image(systemName: remote ? "hifispeaker.and.appletv.fill" : "hifispeaker.and.appletv")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(remote ? accent : DromeTheme.ink)
+                }
+                .buttonStyle(.plain)
+                .help(remote ? "Playing on another device" : "Play on another device or AirPlay")
+                .accessibilityLabel("Devices and audio output")
+                .accessibilityIdentifier("boop.bar.connect")
+            } else {
+                AirPlayRoutePicker(tintColor: UIColor(DromeTheme.ink), activeTintColor: UIColor(accent))
+                    .frame(width: 26, height: 26)
+                    .help("AirPlay and audio output")
+                    .accessibilityLabel("Audio output")
+            }
         }
     }
 
+    /// Sleep timer, equalizer and More: the phone player's extras.
+    private var playerTools: some View {
+        HStack(spacing: 16) {
+            Button { showSleepTimer = true } label: {
+                Image(systemName: sleepTimer.isActive ? "moon.fill" : "moon.zzz")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(sleepTimer.isActive ? accent : DromeTheme.ink)
+            }
+            .help(sleepTimer.isActive ? "Sleep timer is on" : "Sleep timer")
+            .accessibilityLabel(sleepTimer.isActive ? "Sleep timer active" : "Sleep timer")
+            .accessibilityIdentifier("boop.bar.sleep")
+
+            Button { showEqualizer = true } label: {
+                Image(systemName: "slider.vertical.3")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(DromeTheme.ink)
+            }
+            .help("Equalizer")
+            .accessibilityLabel("Equalizer")
+            .accessibilityIdentifier("boop.bar.equalizer")
+
+            Button { showMore = true } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(DromeTheme.ink)
+            }
+            .help("More: Instant Mix, add to playlist, download, share…")
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("boop.bar.more")
+            .disabled(player.current == nil)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var songPanels: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             Button(action: openLyrics) {
                 Image(systemName: "quote.bubble")
                     .font(.system(size: 16, weight: .semibold))

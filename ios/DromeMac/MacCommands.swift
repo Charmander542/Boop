@@ -36,7 +36,9 @@ struct BoopCommands: Commands {
         }
         CommandMenu("Playback") {
             if let session = env.session {
-                PlaybackMenuItems(player: session.player)
+                PlaybackMenuItems(player: session.player, podcast: env.podcastPlayer,
+                                  audiobook: session.audiobookPlayer, radio: session.radio,
+                                  meditation: session.meditationPlayer)
             } else {
                 Button("Play") {}.disabled(true)
             }
@@ -44,24 +46,35 @@ struct BoopCommands: Commands {
     }
 }
 
+/// Acts on whatever is playing: music, or a podcast, book, station or
+/// meditation (`ActivePlayback`). The players are observed only so the
+/// titles and enabled states follow along.
 private struct PlaybackMenuItems: View {
     @ObservedObject var player: PlayerEngine
+    @ObservedObject var podcast: PodcastPlayer
+    @ObservedObject var audiobook: AudiobookPlayer
+    @ObservedObject var radio: RadioPlayer
+    @ObservedObject var meditation: MeditationPlayer
 
     var body: some View {
+        let kind = ActivePlayback.kind
+        let skipsTime = ActivePlayback.skipsTime
         // Space plays and pauses too (MacSpaceKey), except while typing.
-        Button(player.isPlaying ? "Pause" : "Play") { player.playPause() }
-            .disabled(player.current == nil)
-        Button("Next") { player.next() }
+        Button(ActivePlayback.isPlaying ? "Pause" : "Play") { ActivePlayback.playPause() }
+            .disabled(kind == .none)
+        Button(skipsTime ? "Skip Forward" : "Next") { ActivePlayback.forward() }
             .keyboardShortcut(.rightArrow, modifiers: .command)
-            .disabled(player.current == nil)
-        Button("Previous") { player.previous() }
+            .disabled(!ActivePlayback.canSkip)
+        Button(skipsTime ? "Skip Back" : "Previous") { ActivePlayback.back() }
             .keyboardShortcut(.leftArrow, modifiers: .command)
-            .disabled(player.current == nil)
+            .disabled(!ActivePlayback.canSkip)
         Divider()
         Toggle("Shuffle", isOn: Binding(
             get: { player.shuffleMode != .off },
             set: { player.shuffleMode = $0 ? .smart : .off }))
+            .disabled(kind != .music)
         Button(repeatTitle) { player.cycleRepeatMode() }
+            .disabled(kind != .music)
     }
 
     private var repeatTitle: String {
@@ -88,10 +101,9 @@ enum MacSpaceKey {
                 guard let window = NSApp.keyWindow,
                       window.attachedSheet == nil,
                       !(window.firstResponder is NSText),
-                      let player = AppEnvironment.shared?.session?.player,
-                      player.current != nil
+                      ActivePlayback.kind != .none
                 else { return false }
-                player.playPause()
+                ActivePlayback.playPause()
                 return true
             }
             return handled ? nil : event

@@ -14,9 +14,12 @@ struct SongSwipeModifier: ViewModifier {
     var onRemoveFromPlaylist: (() -> Void)? = nil
 
     @EnvironmentObject private var player: PlayerEngine
+    #if os(iOS) || os(macOS)
+    @Environment(\.isWideLayout) private var isWideLayout
+    #endif
 
     func body(content: Content) -> some View {
-        content
+        rightClickMenu(content)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if let onRemoveFromPlaylist {
                     // First = full-swipe action (far left swipe → remove).
@@ -43,6 +46,40 @@ struct SongSwipeModifier: ViewModifier {
                 }
                 .tint(DromeTheme.accent)
             }
+    }
+    /// A Mac (or an iPad with a trackpad) right-clicks rather than swipes.
+    /// Only in the sidebar layout: on a phone even an empty context menu
+    /// would take over the row's long press.
+    @ViewBuilder
+    private func rightClickMenu(_ content: Content) -> some View {
+        #if os(iOS) || os(macOS)
+        if isWideLayout {
+            content.contextMenu {
+                Button {
+                    player.playNext(song)
+                } label: {
+                    Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                Button {
+                    player.addToQueue(song)
+                } label: {
+                    Label("Add to Queue", systemImage: "text.append")
+                }
+                if let onRemoveFromPlaylist {
+                    Divider()
+                    Button(role: .destructive) {
+                        onRemoveFromPlaylist()
+                    } label: {
+                        Label("Remove from Playlist", systemImage: "trash")
+                    }
+                }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
