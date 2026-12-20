@@ -182,7 +182,7 @@ struct ArcadeView: View {
                         let grid = result.steps.map(StepGlyph.emoji).joined()
                         let text = "Boop Snippet · Daily #\(today)\n\(result.total.formatted()) pts \(grid)"
                         if let challenge = result.challenge,
-                           let target = BoopShareTarget.challenge(challenge, accent: palette.snippet, message: text) {
+                           let target = BoopShareTarget.challenge(challenge, accent: palette.snippet) {
                             BoopShare.present(target)
                         } else {
                             GameShare.present(text: text, url: nil)
@@ -1268,7 +1268,7 @@ struct ChallengeRecapView: View {
                             snippetRecap(tracks)
                         }
                         ArcadeButton(title: "Send yours back", symbol: "paperplane.fill", tint: accent) {
-                            if let target = BoopShareTarget.challenge(reply, accent: accent, message: replyText) {
+                            if let target = BoopShareTarget.challenge(reply, accent: accent) {
                                 BoopShare.present(target)
                             }
                         }
@@ -1310,18 +1310,6 @@ struct ChallengeRecapView: View {
             choices: item.challenge.choices,
             label: item.challenge.label,
             karaoke: item.challenge.karaoke)
-    }
-
-    private var replyText: String {
-        switch item.challenge.kind {
-        case .snippet:
-            return "I got \(item.myTotal.formatted()) on your Boop Snippet. Here’s my run."
-        case .blindRank:
-            return "Here’s how I ranked your five in Boop Blind Rank."
-        case .karaoke:
-            let score = (Double(item.myTotal) / 100).formatted(.number.precision(.fractionLength(2)))
-            return "I scored \(score) singing \(item.challenge.karaoke?.title ?? "your song") in Boop Karaoke."
-        }
     }
 
     private func karaokeRecap(_ track: GameTrack) -> some View {

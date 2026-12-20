@@ -40,6 +40,9 @@ struct BoopShareTarget {
     var coverIsCard = false
     /// Sent along with the link where the app takes text.
     var message: String?
+    /// Share the bare link and nothing else (Arcade): no note, and no
+    /// headline added for Copy / Mail / the Mac.
+    var linkOnly = false
 }
 
 @MainActor
@@ -93,17 +96,20 @@ enum BoopShare {
             metadata.iconProvider = provider
         }
 
-        let message = target.message.flatMap { $0.isEmpty ? nil : $0 }
+        let message = target.linkOnly ? nil : target.message.flatMap { $0.isEmpty ? nil : $0 }
         #if os(macOS)
         _ = metadata
         SharePrepHUD.hide()
-        MacSharePicker.show(items: [(message ?? headline) as NSString, link as NSURL])
+        MacSharePicker.show(items: target.linkOnly
+                            ? [link as NSURL]
+                            : [(message ?? headline) as NSString, link as NSURL])
         #else
         var items: [Any] = []
         if let message {
             items.append(MessageItem(message: message))
         }
-        items.append(LinkItem(headline: headline, link: link, message: message, metadata: metadata))
+        items.append(LinkItem(headline: headline, link: link, message: message,
+                                linkOnly: target.linkOnly, metadata: metadata))
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
         activity.excludedActivityTypes = [.assignToContact, .addToReadingList, .openInIBooks]
 
@@ -177,12 +183,14 @@ enum BoopShare {
         let headline: String
         let link: URL
         let message: String?
+        let linkOnly: Bool
         let metadata: LPLinkMetadata
 
-        init(headline: String, link: URL, message: String?, metadata: LPLinkMetadata) {
+        init(headline: String, link: URL, message: String?, linkOnly: Bool, metadata: LPLinkMetadata) {
             self.headline = headline
             self.link = link
             self.message = message
+            self.linkOnly = linkOnly
             self.metadata = metadata
         }
 
@@ -194,7 +202,10 @@ enum BoopShare {
             _ activityViewController: UIActivityViewController,
             itemForActivityType activityType: UIActivity.ActivityType?
         ) -> Any? {
-            if BoopShare.wantsText(activityType) {
+            if linkOnly, activityType == .copyToPasteboard {
+                return link.absoluteString
+            }
+            if !linkOnly, BoopShare.wantsText(activityType) {
                 return "\(message ?? headline)\n\(link.absoluteString)"
             }
             return link
@@ -412,7 +423,7 @@ extension BoopShareTarget {
     /// A challenge link. The challenge rides inside the drome:// link, so the
     /// friend's phone needs nothing but that.
     @MainActor
-    static func challenge(_ challenge: GameChallenge, accent: Color, message: String) -> BoopShareTarget? {
+    static func challenge(_ challenge: GameChallenge, accent: Color) -> BoopShareTarget? {
         guard let deep = challenge.url else { return nil }
         let subtitle: String
         let detail: String
@@ -431,7 +442,7 @@ extension BoopShareTarget {
             kind: .game, ref: ArcadeStore.challengeID(challenge),
             title: "\(challenge.from) challenged you", subtitle: subtitle, detail: detail,
             deepLink: deep, coverImage: ArcadeChallengeCard.render(challenge, accent: accent),
-            coverIsCard: true, message: message)
+            coverIsCard: true, linkOnly: true)
     }
 }
 #endif

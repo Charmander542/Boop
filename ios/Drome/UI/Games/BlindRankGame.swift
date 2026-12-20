@@ -628,8 +628,7 @@ struct BlindRankResultsView: View {
                 VStack(spacing: 10) {
                     ArcadeButton(title: model.challengeItem == nil ? "Send to a friend" : "Send yours back",
                                  symbol: "paperplane.fill", tint: accent) {
-                        let message = "I ranked five songs in Boop Blind Rank (\(model.heading)). Rank them without hearing what’s next, then we compare."
-                        if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent, message: message) {
+                        if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent) {
                             BoopShare.present(target)
                         }
                     }

@@ -926,8 +926,7 @@ struct KaraokeResultsView: View {
         VStack(spacing: 12) {
             if !model.isParty, let challenge = model.challengeToSend {
                 ArcadeButton(title: "Challenge a friend", symbol: "paperplane.fill", tint: accent) {
-                    let message = "I scored \(result.total.formatted(.number.precision(.fractionLength(2)))) singing \(model.launch.song.title) in Boop Karaoke. Beat it."
-                    if let target = BoopShareTarget.challenge(challenge, accent: accent, message: message) {
+                    if let target = BoopShareTarget.challenge(challenge, accent: accent) {
                         BoopShare.present(target)
                     }
                 }

@@ -1126,8 +1126,7 @@ struct SnippetResultsView: View {
             if !model.isParty {
                 ArcadeButton(title: model.challengeItem == nil ? "Challenge a friend" : "Send a rematch",
                              symbol: "paperplane.fill", tint: accent) {
-                    let message = "I got \(model.total.formatted()) in Boop Snippet (\(model.sourceLabel)). Same clips, your turn."
-                    if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent, message: message) {
+                    if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent) {
                         BoopShare.present(target)
                     }
                 }
@@ -1135,8 +1134,7 @@ struct SnippetResultsView: View {
                     ArcadeButton(title: "Share result", symbol: "square.and.arrow.up", tint: accent, filled: false) {
                         // A link to the same clips, with a "Take the challenge"
                         // button that opens Boop, not just the emoji grid.
-                        if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent,
-                                                                  message: model.resultText) {
+                        if let target = BoopShareTarget.challenge(model.makeChallenge(), accent: accent) {
                             BoopShare.present(target)
                         } else {
                             GameShare.present(text: model.resultText, url: nil)
