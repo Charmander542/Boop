@@ -3018,6 +3018,58 @@ final class PlayerEngine: ObservableObject {
             .joined(separator: ",")
     }
 
+    private static func isWirelessPort(_ raw: String) -> Bool {
+        let port = AVAudioSession.Port(rawValue: raw)
+        return port == .airPlay || port == .bluetoothA2DP || port == .bluetoothLE || port == .bluetoothHFP
+    }
+
+    private static func interruptionReasonRaw(_ info: [AnyHashable: Any]) -> UInt? {
+        #if os(tvOS)
+        return nil
+        #else
+        return info[AVAudioSessionInterruptionReasonKey] as? UInt
+        #endif
+    }
+
+    private static func interruptionReasonName(_ raw: UInt?) -> String {
+        guard let raw else { return "none" }
+        switch raw {
+        case 0: return "default"
+        case 1: return "appWasSuspended"
+        case 2: return "builtInMicMuted"
+        case 3: return "sceneWasBackgrounded"
+        case 4: return "routeDisconnected"
+        default: return "raw\(raw)"
+        }
+    }
+
+    private static func routeChangeReasonName(_ reason: AVAudioSession.RouteChangeReason?) -> String {
+        guard let reason else { return "nil" }
+        switch reason {
+        case .newDeviceAvailable: return "1-newDevice"
+        case .oldDeviceUnavailable: return "2-oldDeviceGone"
+        case .categoryChange: return "3-categoryChange"
+        case .override: return "4-override"
+        case .wakeFromSleep: return "6-wakeFromSleep"
+        case .noSuitableRouteForCategory: return "7-noSuitableRoute"
+        case .routeConfigurationChange: return "8-configChange"
+        default: return String(reason.rawValue)
+        }
+    }
+
+    private static var applicationStateName: String {
+        #if os(iOS)
+        switch UIApplication.shared.applicationState {
+        case .active: return "active"
+        case .inactive: return "inactive"
+        case .background: return "background"
+        @unknown default: return "unknown"
+        }
+        #else
+        return "n/a"
+        #endif
+    }
+
     private static var currentOutputPorts: [String] {
         AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
     }
@@ -4324,12 +4376,25 @@ final class PlayerEngine: ObservableObject {
                 guard let self else { return }
                 let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                     .flatMap(AVAudioSession.RouteChangeReason.init)
-                let previous = (notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
-                    as? AVAudioSessionRouteDescription)?.outputs.map(\.portType.rawValue) ?? []
+                let previousRoute = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                    as? AVAudioSessionRouteDescription
+                let previous = previousRoute?.outputs.map(\.portType.rawValue) ?? []
+                let previousNames = previousRoute?.outputs
+                    .map { "\($0.portType.rawValue):\($0.portName)" }
+                    .joined(separator: ",") ?? ""
                 let now = Self.currentOutputPorts
-                DromeDiagnostics.logPlayer(
-                    "routeChange reason=\(reason.map { String($0.rawValue) } ?? "nil") "
-                        + "previous=\(previous.joined(separator: ",")) outputs=\(Self.routeSummary)")
+                let routeLine = "routeChange reason=\(Self.routeChangeReasonName(reason)) "
+                    + "previous=\(previousNames) outputs=\(Self.routeSummary) "
+                    + "interrupted=\(self.audioSessionInterrupted) app=\(Self.applicationStateName)"
+                // A wireless speaker going away while music wants to play is
+                // the drop-out the listener hears; flag it as an incident.
+                if previous.contains(where: { Self.isWirelessPort($0) }),
+                   !now.contains(where: { Self.isWirelessPort($0) }),
+                   self.wantsToPlay || self.isPlaying {
+                    DromeDiagnostics.logIncident(routeLine, player: self)
+                } else {
+                    DromeDiagnostics.logPlayer(routeLine)
+                }
                 // Any reason, not just oldDeviceUnavailable: AirPods taken out
                 // also arrive as override / config changes, and a missed pause
                 // here meant the next reseat played out of the phone speaker.
@@ -5670,8 +5735,18 @@ final class PlayerEngine: ObservableObject {
             }
             #endif
             audioSessionInterrupted = true
-            DromeDiagnostics.logPlayer(
-                "interruption began resumeAfter=\(resumeAfterInterruption) \(diagnosticStateLine())")
+            let reasonName = Self.interruptionReasonName(Self.interruptionReasonRaw(info))
+            let line = "interruption began reason=\(reasonName) resumeAfter=\(resumeAfterInterruption) "
+                + "outputsBefore=\(interruptedOutputs.joined(separator: ",")) otherAudio=\(AVAudioSession.sharedInstance().isOtherAudioPlaying) "
+                + "app=\(Self.applicationStateName) \(diagnosticStateLine())"
+            // Losing a speaker (AirPlay / Bluetooth) to an interruption is the
+            // "it just dropped out" case: keep it in the report's incidents.
+            if resumeAfterInterruption,
+               interruptedOutputs.contains(where: { Self.isWirelessPort($0) }) {
+                DromeDiagnostics.logIncident(line, player: self)
+            } else {
+                DromeDiagnostics.logPlayer(line)
+            }
             if resumeAfterInterruption {
                 #if os(tvOS)
                 tvAudio.pause()
@@ -5700,7 +5775,9 @@ final class PlayerEngine: ObservableObject {
             resumeAfterInterruption = false
             audioSessionInterrupted = false
             DromeDiagnostics.logPlayer(
-                "interruption ended shouldResume=\(shouldResume) canResume=\(canResume) headphonesLeft=\(headphonesLeft) otherApp=\(tookOver)")
+                "interruption ended after \(interruptionBeganAt.map { String(format: "%.1fs", Date().timeIntervalSince($0)) } ?? "?") "
+                    + "reason=\(Self.interruptionReasonName(Self.interruptionReasonRaw(info))) "
+                    + "shouldResume=\(shouldResume) canResume=\(canResume) headphonesLeft=\(headphonesLeft) otherApp=\(tookOver)")
             // The system's .shouldResume beats our "another app took over"
             // guess (long alarms, Siri, VoIP without CallKit).
             if headphonesLeft || (tookOver && !shouldResume) {
